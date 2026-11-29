@@ -72,7 +72,7 @@ BEGIN
       EXECUTE 'RESET ROLE'; EXECUTE 'SET LOCAL ROLE anon';
       PERFORM set_config('request.jwt.claims','{"role":"anon"}',true);
       IF (SELECT count(*) FROM public.matches WHERE division_id=did)<>k THEN RAISE EXCEPTION 'Published fixtures missing'; END IF;
-      FOR m IN SELECT * FROM public.matches WHERE division_id=did AND stage='pool' LOOP
+      FOR m IN SELECT * FROM public.matches WHERE division_id=did AND stage='pool' ORDER BY round_number,sequence,id LOOP
         PERFORM public.submit_public_pool_result(m.id,good);
       END LOOP;
       rejected:=false;
