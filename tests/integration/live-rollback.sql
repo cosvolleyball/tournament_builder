@@ -109,6 +109,55 @@ BEGIN
         OR (SELECT status FROM public.matches WHERE id=other_match)<>'scheduled' THEN RAISE EXCEPTION 'Other division changed'; END IF;
       IF (SELECT count(*) FROM public.matches WHERE bracket_id=bid AND playoff_phase='upper' AND round_number=1 AND status='bye')<>slots-n
         THEN RAISE EXCEPTION 'Incorrect first-round byes'; END IF;
+      -- Exercise delayed upper/lower branches on the generated graph, then
+      -- rewind the probe so the complete tournament scenarios still run.
+      IF n=16 AND mode=0 THEN
+        BEGIN
+          EXECUTE 'RESET ROLE'; EXECUTE 'SET LOCAL ROLE anon';
+          PERFORM set_config('request.jwt.claims','{}',true);
+          FOR m IN SELECT * FROM public.matches WHERE bracket_id=bid AND playoff_phase='upper'
+              AND round_number=1 ORDER BY sequence LIMIT 4 LOOP
+            PERFORM public.submit_public_playoff_series(m.id,good);
+          END LOOP;
+          -- A recorded forfeit sends winner and loser to the same slots as
+          -- the decisive score. An undecided forfeit must not invent a team.
+          EXECUTE 'RESET ROLE';
+          UPDATE public.matches SET status='forfeit' WHERE id=m.id;
+          PERFORM private.refresh_double_bracket(bid);
+          FOR link IN SELECT target_match_id,target_slot,true win FROM public.playoff_match_links WHERE source_match_id=m.id
+              UNION ALL SELECT target_match_id,target_slot,false FROM public.playoff_loser_links WHERE source_match_id=m.id LOOP
+            IF (SELECT CASE link.target_slot WHEN 'a' THEN team_a_id ELSE team_b_id END
+                FROM public.matches WHERE id=link.target_match_id)
+                IS DISTINCT FROM (CASE WHEN link.win THEN m.team_a_id ELSE m.team_b_id END)
+              THEN RAISE EXCEPTION 'Forfeit routed to incorrect slot'; END IF;
+          END LOOP;
+          EXECUTE 'SET LOCAL ROLE anon';
+          SELECT id INTO STRICT mid FROM public.matches WHERE bracket_id=bid AND playoff_phase='upper'
+            AND round_number=2 ORDER BY sequence LIMIT 1;
+          rejected:=false;
+          BEGIN PERFORM public.submit_public_playoff_series(mid,good);
+            EXCEPTION WHEN raise_exception THEN rejected:=position('earlier rounds' in SQLERRM)>0; END;
+          IF NOT rejected THEN RAISE EXCEPTION 'Upper round opened early'; END IF;
+          EXECUTE 'RESET ROLE'; EXECUTE 'SET LOCAL ROLE authenticated';
+          PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',owner_a)::text,true);
+          PERFORM public.submit_public_playoff_series(mid,good);
+          EXECUTE 'RESET ROLE'; EXECUTE 'SET LOCAL ROLE anon';
+          PERFORM set_config('request.jwt.claims','{}',true);
+          SELECT id INTO STRICT mid FROM public.matches WHERE bracket_id=bid AND playoff_phase='lower' AND sequence=102;
+          PERFORM public.submit_public_playoff_series(mid,good);
+          SELECT id INTO STRICT mid FROM public.matches WHERE bracket_id=bid AND playoff_phase='lower' AND sequence=202
+            AND team_a_id IS NOT NULL AND team_b_id IS NOT NULL;
+          rejected:=false;
+          BEGIN PERFORM public.submit_public_playoff_series(mid,good);
+            EXCEPTION WHEN raise_exception THEN rejected:=position('earlier rounds' in SQLERRM)>0; END;
+          IF NOT rejected THEN RAISE EXCEPTION 'Lower stage opened early'; END IF;
+          EXECUTE 'RESET ROLE'; EXECUTE 'SET LOCAL ROLE authenticated';
+          PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',owner_a)::text,true);
+          PERFORM public.submit_public_playoff_series(mid,good);
+          RAISE EXCEPTION USING ERRCODE='ZX001', MESSAGE='rewind generated bracket probe';
+        EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL;
+        END;
+      END IF;
       played:=0;
       LOOP
         SELECT * INTO m FROM public.matches WHERE bracket_id=bid AND status='scheduled' AND team_a_id IS NOT NULL AND team_b_id IS NOT NULL

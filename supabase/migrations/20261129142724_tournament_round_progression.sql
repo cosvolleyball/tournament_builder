@@ -125,6 +125,7 @@ CREATE OR REPLACE FUNCTION public.submit_public_playoff_series(p_match_id uuid, 
  SET search_path TO ''
 AS $function$
 DECLARE
+  initial public.matches%ROWTYPE;
   m public.matches%ROWTYPE;
   t public.tournaments%ROWTYPE;
   d public.competition_divisions%ROWTYPE;
@@ -134,16 +135,25 @@ DECLARE
   item jsonb;
   i integer;
 BEGIN
-  SELECT * INTO m FROM public.matches WHERE id = p_match_id FOR UPDATE;
-  IF NOT FOUND OR m.stage <> 'playoff' OR m.status <> 'scheduled'
-    OR m.team_a_id IS NULL OR m.team_b_id IS NULL THEN
+  -- Rebuilding a double bracket can touch another ready match. Lock the
+  -- parent before either score request holds a fixture lock, then recheck
+  -- the originally observed participants after any concurrent advancement.
+  SELECT * INTO initial FROM public.matches WHERE id = p_match_id;
+  IF NOT FOUND OR initial.stage <> 'playoff' OR initial.status <> 'scheduled'
+    OR initial.team_a_id IS NULL OR initial.team_b_id IS NULL THEN
     RAISE EXCEPTION 'This playoff match is not accepting scores';
   END IF;
 
-  SELECT * INTO t FROM public.tournaments WHERE id = m.tournament_id FOR UPDATE;
+  SELECT * INTO t FROM public.tournaments WHERE id = initial.tournament_id FOR UPDATE;
   -- SECURITY DEFINER bypasses normal table RLS, so verify visibility explicitly.
   IF NOT FOUND OR t.status IS NULL OR t.status = 'draft' THEN
     RAISE EXCEPTION 'This tournament is not published';
+  END IF;
+
+  SELECT * INTO m FROM public.matches WHERE id = initial.id FOR UPDATE;
+  IF NOT FOUND OR m.status <> 'scheduled' OR m.bracket_id IS DISTINCT FROM initial.bracket_id
+    OR m.team_a_id IS DISTINCT FROM initial.team_a_id OR m.team_b_id IS DISTINCT FROM initial.team_b_id THEN
+    RAISE EXCEPTION 'This playoff match is not accepting scores. Refresh the bracket.';
   END IF;
 
   SELECT * INTO d FROM public.competition_divisions WHERE id = m.division_id;

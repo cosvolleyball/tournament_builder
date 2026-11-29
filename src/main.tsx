@@ -879,7 +879,10 @@ function DoubleEliminationMatches({bracketName,matches,bundle,teamName,busy,isOw
   const upperRounds=[...new Set(upper.map(m=>m.round_number))].sort((a,b)=>a-b).map(n=>({
     number:n,
     cards:upper.filter(m=>m.round_number===n).sort((a,b)=>a.sequence-b.sequence).map(m=>({
-      id:m.id,content:scoreCard(m),state:m.status==='scheduled'&&m.team_a_id&&m.team_b_id?'ready' as const:m.status==='forfeit'?'scheduled' as const:m.status,
+      id:m.id, content:scoreCard(m),
+      state:m.status==='scheduled' && m.team_a_id && m.team_b_id && bundle.tournament.status==='playoffs'
+        && (isOwner || !playoffRoundLock(m,matches)) ? 'ready' as const
+        : m.status==='forfeit' ? 'completed' as const : m.status,
     })),
   }));
   const lower=matches.filter(m=>m.playoff_phase==='lower');
@@ -953,7 +956,7 @@ function ReviewStandings({ bundle, isOwner, running }: { bundle: TournamentBundl
       <div className="card-heading"><h2>{running ? (bundle.divisions.length ? 'Playoff brackets' : 'Final pool standings') : isOwner ? 'Organizer pool review' : 'Live pool standings'}</h2>
         <span className="subtle-tag">{complete} of {bundle.matches.length} pool matches</span></div>
       <p className="review-format-note">{running
-        ? 'Pool rankings are finalized. Follow results and advancing teams below.'
+        ? (bundle.divisions.length ? 'Pool rankings are finalized. Follow results and advancing teams below.' : 'The organizer has finalized these pool standings.')
         : !isOwner ? (bundle.divisions.length ? 'Waiting for the organizer to finalize playoff seeds and bracket assignments.' : 'Waiting for the organizer to finalize pool standings.')
         : allComplete ? 'All pool match scores are recorded. Review rankings and seed assignments before locking the results.'
           : 'Pool play is in progress. Playoff assignments below are provisional until every pool match is recorded.'}</p>
@@ -1283,7 +1286,7 @@ function PlayoffPanel({ bundle, isOwner, busy, onFinalize, onPlayoffScore }: {
               return {
                 id: match.id,
                 state: match.status === 'completed' ? 'completed' as const
-                  : match.status === 'bye' ? 'bye' as const : ready ? 'ready' as const : 'scheduled' as const,
+                  : match.status === 'forfeit' ? 'completed' as const : match.status === 'bye' ? 'bye' as const : ready ? 'ready' as const : 'scheduled' as const,
                 content: <>
                   <div className={`bracket-team ${winningTeamA ? 'bracket-team--winner' : ''}`}>
                     <span title={teamName(match.team_a_id)}>{teamName(match.team_a_id)}</span>
