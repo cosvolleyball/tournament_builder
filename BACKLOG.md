@@ -40,6 +40,8 @@ Reusable checks, exact scope, cleanup and security-advisor notes: [tests/integra
 
 ## Already completed / verified
 
+- [x] Organizers can review, adjust, and reset pool assignments during tournament or division setup. Round-robin fixtures use the reviewed lineups.
+
 - [x] The tournament and division wizard preserves form entries while the pool count is cleared or replaced. The pool preview resumes when the count is valid.
 
 - [x] **Find my team.** The tournament detail page lists teams in the selected division and shows the next assigned pool or playoff opponent and the last five results in schedule order. Set scores appear from the selected team’s perspective.

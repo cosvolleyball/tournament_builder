@@ -53,3 +53,22 @@ describe('tournament engine',()=>{
     expect(scoreError([[22,20]],1,21,true)).toBeNull();
   });
 });
+
+describe('reviewed pool assignments',()=>{
+  it.each(['snake','random'] as const)('uses the reviewed %s lineups for the schedule',seedMode=>{
+    const poolByTeam=[1,0,1,0,0,0];
+    const b=createBundle({...input,teamNames:input.teamNames.slice(0,6),poolCount:2,seedMode,poolByTeam});
+    const membership=new Map(b.poolTeams.map(row=>[row.team_id,row.pool_id]));
+    expect(b.teams.map(team=>membership.get(team.id))).toEqual(poolByTeam.map(i=>b.pools[i].id));
+    expect(b.matches).toHaveLength(7);
+    for(const match of b.matches){
+      expect(membership.get(match.team_a_id)).toBe(match.pool_id);
+      expect(membership.get(match.team_b_id)).toBe(match.pool_id);
+    }
+  });
+  it('rejects incomplete assignments and pools with fewer than two teams',()=>{
+    for(const poolByTeam of [[0,0,1],[0,1,1,1],[0,0,1,2]]){
+      expect(()=>createBundle({...input,teamNames:input.teamNames.slice(0,4),poolCount:2,poolByTeam})).toThrow(/pool/i);
+    }
+  });
+});

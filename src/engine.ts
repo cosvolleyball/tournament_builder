@@ -80,8 +80,21 @@ export function createBundle(input: NewTournamentInput): TournamentBundle {
   for (const pool of pools) if (pool.scoring_override) {
     validateScoringRules(scoringForPool({tournament, pools} as TournamentBundle, pool.id));
   }
-  const poolTeams = assignPools(teams.map(t => t.id), pools.map(p => p.id), input.seedMode)
-    .map(row => ({ ...row, tournament_id: id }));
+  let poolTeams: PoolTeam[];
+  const picks = input.poolByTeam;
+  if (picks) {
+    if (picks.length !== teams.length || !teams.every((_,i) =>
+      Number.isInteger(picks[i]) && picks[i] >= 0 && picks[i] < pools.length)) {
+      throw new Error('Choose a pool for every team.');
+    }
+    if (pools.some((_,i) => picks.filter(pool => pool === i).length < 2)) {
+      throw new Error('Each pool needs at least two teams. Move a team before continuing.');
+    }
+    poolTeams = teams.map((team,i) => ({tournament_id:id, team_id:team.id, pool_id:pools[picks[i]].id}));
+  } else {
+    poolTeams = assignPools(teams.map(t => t.id), pools.map(p => p.id), input.seedMode)
+      .map(row => ({ ...row, tournament_id: id }));
+  }
   let sequence = 1;
   const matches = pools.flatMap(pool => {
     const assigned = poolTeams.filter(r => r.pool_id === pool.id).map(r => r.team_id);
