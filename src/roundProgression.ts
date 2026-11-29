@@ -1,5 +1,5 @@
 import { seedPositions } from './playoffs';
-import type { Match, PlayoffMatch } from './types';
+import type { Match, PlayoffMatch, SetScore, TournamentBundle, TournamentStatus } from './types';
 
 /** The caller supplies just the matches in the selected pool. */
 export function firstOpenPoolRound(matches: Match[]): number {
@@ -36,4 +36,39 @@ export function finalizedSeeds(matches: PlayoffMatch[]) {
   return opening.flatMap(m => [m.team_a_id, m.team_b_id])
     .flatMap((id, index) => id ? [{ seed: slots[index], id }] : [])
     .sort((a, b) => a.seed - b.seed);
+}
+
+/** PoolPanel calculates openRound once for the entire schedule. */
+export function poolScoreLock(status: TournamentStatus, match: Match, owner: boolean, openRound: number): string | null {
+  if (status !== 'pool_play' && !(owner && status === 'published')) {
+    return status === 'draft' || status === 'published' ? 'Waiting for the organizer to start pool play' : 'Pool score entry is closed';
+  }
+  if (match.status === 'completed') return owner ? null : 'This result has already been submitted';
+  if (match.status !== 'scheduled') return 'This match is already decided';
+  if (!owner && match.round_number > openRound) return `Waiting for pool round ${openRound} to finish`;
+  return null;
+}
+
+/** New results only. Corrections keep their existing organizer-only flow. */
+export function playoffScoreLock(bundle: TournamentBundle, match: PlayoffMatch, owner: boolean): string | null {
+  if (match.status !== 'scheduled') return 'This match is already decided';
+  if (bundle.tournament.status !== 'playoffs') return 'Playoff score entry is closed';
+  const bracket = bundle.divisions.find(b => b.id === match.bracket_id);
+  if (!bracket || (bracket.status && bracket.status !== 'active')) return 'This bracket is not open for scores';
+  if (!match.team_a_id || !match.team_b_id) return 'Waiting for the next opponent to be determined';
+  if (match.playoff_phase === 'reset') {
+    const grand = bundle.playoffMatches?.find(m => m.bracket_id === bracket.id && m.playoff_phase === 'grand');
+    if (!bracket.bracket_reset || !grand || grand.team_a_id !== match.team_a_id || grand.team_b_id !== match.team_b_id
+      || decidedWinner(grand, bundle.playoffScores ?? []) !== grand.team_b_id) return 'Waiting for the grand-final reset to be confirmed';
+  }
+  return owner ? null : playoffRoundLock(match, bundle.playoffMatches ?? []);
+}
+
+/** A bare forfeit does not record which side won. Byes are never losses. */
+export function decidedWinner(match: PlayoffMatch, scores: SetScore[]): string | null {
+  if (match.status !== 'completed' && match.status !== 'forfeit') return null;
+  let margin = 0;
+  for (const set of scores) if (set.match_id === match.id) margin += Math.sign(set.score_a - set.score_b);
+  if (margin === 0) return null;
+  return margin > 0 ? match.team_a_id : match.team_b_id;
 }

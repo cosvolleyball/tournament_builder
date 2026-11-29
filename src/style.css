@@ -341,3 +341,10 @@
 .approved-seeds summary { cursor: pointer; font-weight: 700; }
 .approved-seeds ol { columns: 12rem; padding-inline-start: 2rem; }
 .approved-seeds li { break-inside: avoid; overflow-wrap: anywhere; padding: .15rem .45rem; }
+
+.team-match-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.team-match-actions button { min-height: 44px; }
+.match-row[tabindex]:focus, .bracket-match[tabindex]:focus {
+  outline: 3px solid #2161ac;
+  outline-offset: -3px;
+}

@@ -1,6 +1,7 @@
-import type { Match, PlayoffMatch, TournamentBundle } from './types';
+import { firstOpenPoolRound, playoffScoreLock, poolScoreLock } from './roundProgression';
+import { teamProgress, type TeamFixture as Fixture } from './teamProgress';
+import type { TournamentBundle } from './types';
 
-type Fixture = Match | PlayoffMatch;
 
 function fixtureLabel(bundle: TournamentBundle, match: Fixture) {
   if ('pool_id' in match) {
@@ -16,24 +17,16 @@ function fixtureLabel(bundle: TournamentBundle, match: Fixture) {
   return `${bracket?.name ?? 'Playoffs'} · ${round}`;
 }
 
-// A team's path runs from pool play through its upper/lower bracket and finals.
-// The order is the competition schedule; a score may be entered out of order.
-function phaseOrder(match: Fixture) {
-  if ('pool_id' in match) return 0;
-  return {upper:1, lower:2, grand:3, reset:4}[match.playoff_phase ?? 'upper'];
-}
-
-export function TeamView({bundle, teamId, onSelect}: {
+export function TeamView({bundle, teamId, onSelect, isOwner, busy, onScore, onView}: {
   bundle: TournamentBundle; teamId: string; onSelect: (id:string)=>void;
+  isOwner: boolean; busy: boolean; onScore: (match:Fixture)=>void; onView: (match:Fixture)=>void;
 }) {
   const team = bundle.teams.find(t=>t.id===teamId);
-  const fixtures: Fixture[] = team ? [...bundle.matches,...(bundle.playoffMatches ?? [])]
-    .filter(m=>m.team_a_id===team.id || m.team_b_id===team.id)
-    .sort((a,b)=>phaseOrder(a)-phaseOrder(b) || a.round_number-b.round_number || a.sequence-b.sequence) : [];
+  const {next, recent, status} = teamProgress(bundle, teamId);
   const opponent = (m:Fixture) => bundle.teams.find(t=>t.id===(m.team_a_id===teamId ? m.team_b_id : m.team_a_id))?.name;
-  const next = fixtures.find(m=>m.status==='scheduled');
-  const recent = fixtures.filter(m=>m.status==='completed' || m.status==='forfeit').reverse().slice(0,5);
-  const champion = team && bundle.divisions.find(b=>b.champion_team_id===team.id);
+  const lock = next && ('pool_id' in next
+    ? poolScoreLock(bundle.tournament.status, next, isOwner, firstOpenPoolRound(bundle.matches.filter(m=>m.pool_id===next.pool_id)))
+    : playoffScoreLock(bundle, next, isOwner));
   function result(m: Fixture) {
     if (m.status==='forfeit') return 'Forfeit';
     const sets = ('pool_id' in m ? bundle.scores : bundle.playoffScores ?? [])
@@ -50,13 +43,20 @@ export function TeamView({bundle, teamId, onSelect}: {
         <option value="">Select a team…</option>
         {[...bundle.teams].sort((a,b)=>a.name.localeCompare(b.name)).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
       </select></div>
-    {team && <><section className="team-next" aria-label="Next match"><h2>Next match</h2>
-      {next ? <><strong>{opponent(next) ? 'vs '+opponent(next) : 'Opponent to be determined'}</strong>
-        <p>{fixtureLabel(bundle,next)}</p></> : <p>{champion ? `${champion.name} champion` :
-          'No upcoming match assigned.'}</p>}
-      {!next && !champion && bundle.divisions.length>0 && !fixtures.some(m=>'bracket_id' in m) &&
-        ['draft','published','pool_play','pool_finalized'].includes(bundle.tournament.status) &&
-        <p>Playoff matchups appear here once assigned.</p>}
+    {team && <><section className="team-next" aria-label="Next match">
+      <h2>{next ? 'Next match' : 'Team status'}</h2>
+      {next ? <>
+        <strong>{opponent(next) ? 'vs '+opponent(next) : 'Opponent to be determined'}</strong>
+        <p>{fixtureLabel(bundle,next)}</p>
+        {status && <p>{status}</p>}
+        {lock && <p id="team-score-lock">{lock}</p>}
+        <div className="team-match-actions">
+          <button className="button button-primary" disabled={busy || !!lock}
+            aria-describedby={lock ? 'team-score-lock' : undefined} onClick={()=>onScore(next)}>Enter score</button>
+          <button className="button button-outline" onClick={()=>onView(next)}>
+            {'pool_id' in next ? 'View in pool schedule' : 'View in bracket'}</button>
+        </div>
+      </> : <strong>{status}</strong>}
     </section>
     <h2>Recent results</h2>
     {recent.length ? <ul>{recent.map(m=><li key={m.id}><div><strong>{opponent(m) ? 'vs '+opponent(m) : 'Opponent unassigned'}</strong>
