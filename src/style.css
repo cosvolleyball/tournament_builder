@@ -336,3 +336,8 @@
 .lineup-grid h3 { margin: 0 0 .5rem; font-size: .95rem; }
 .lineup-grid label { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .3rem 0; overflow-wrap: anywhere; }
 .lineup-grid select { min-height: 2.5rem; border-radius: .45rem; border: 1px solid #c9d3e4; background: white; padding: .3rem; }
+
+.approved-seeds { margin: 1rem 0; }
+.approved-seeds summary { cursor: pointer; font-weight: 700; }
+.approved-seeds ol { columns: 12rem; padding-inline-start: 2rem; }
+.approved-seeds li { break-inside: avoid; overflow-wrap: anywhere; padding: .15rem .45rem; }

@@ -120,3 +120,17 @@ The HTTP races cover duplicate submissions to the same match, not load testing o
 possible multi-match locking schedules. Mobile browser smoke coverage is documented in
 BACKLOG.md; this run adds no physical-device claim. Passing tests and a clean dependency
 audit do not establish that every possible vulnerability has been excluded.
+
+## Round progression regression tests
+
+On an isolated database with the effective Tournament Builder schema and the round progression migration, each of these scripts runs in its own rolled-back transaction.
+
+```sh
+psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/integration/round-progression.sql
+psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/integration/live-rollback.sql
+psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/integration/security-rollback.sql
+```
+
+The first fixture checks signed-out visitors, authenticated non-owners and owners, split pool scores, independent pools and brackets, legacy playoff submissions, byes, forfeits and unresolved feeders. The full bracket fixture exercises independent upper and lower progression and owner exceptions on a generated 16-team graph before replaying the tournament to completion.
+
+The WebKit browser fixture in `qa/round-progression.mjs` uses a build configured with `VITE_SUPABASE_URL=https://fixture.supabase.co` and `VITE_SUPABASE_PUBLISHABLE_KEY=fixture-key`. With Playwright and WebKit installed, `node qa/round-progression.mjs` checks the built app at 390px and 1280px with three simulated sessions. It intercepts all API requests. The SQL fixtures independently exercise the authorization and scoring functions.
