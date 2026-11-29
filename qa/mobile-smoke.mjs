@@ -48,7 +48,14 @@ for(const width of [360,390,768]){
     await page.locator('#t-name').fill('Mobile QA Cup');
     await page.locator('#division-name').fill('Coed BB');
     await page.locator('#teams').fill('Eagles\nBears\nFalcons\nWolves');
-    await page.locator('#poolCount').fill('2');
+    const poolCount = page.getByLabel('Number of pools');
+    await poolCount.focus();
+    await poolCount.press('End');
+    await poolCount.press('Backspace');
+    if (await poolCount.inputValue() !== '' || await page.locator('#t-name').inputValue() !== 'Mobile QA Cup')
+      throw Error('Clearing pool count must keep the wizard and its entries intact.');
+    if (await poolCount.evaluate(el => el.validity.valid)) throw Error('An empty pool count must block submission.');
+    await poolCount.fill('2');
     await page.locator('#sets').selectOption('1');
     await page.locator('#bracket-format-0').selectOption('double');
     await checkNoOverflow(page,'wizard');

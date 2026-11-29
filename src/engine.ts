@@ -46,6 +46,7 @@ export function createBundle(input: NewTournamentInput): TournamentBundle {
   const distinct = new Set(input.teamNames.map(n => n.trim().toLocaleLowerCase()));
   if (input.teamNames.length < 2 || input.teamNames.length > 64) throw new Error('Enter between 2 and 64 teams.');
   if (distinct.size !== input.teamNames.length || distinct.has('')) throw new Error('Team names must be nonempty and unique.');
+  if (!Number.isInteger(input.poolCount)) throw new Error('Enter a whole number of pools.');
   if (input.poolCount < 1 || input.poolCount > Math.floor(input.teamNames.length / 2)) throw new Error('Each pool must contain at least two teams.');
   // The number and names of playoff brackets are organizer-selected.
   // An empty list is valid for a pool-play-only tournament.

@@ -465,7 +465,7 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
   onBack: () => void; onCreate: (input: NewTournamentInput) => Promise<void>;
   busy: boolean; existingTournament?: Tournament;
 }) {
-  const [input, setInput] = useState<NewTournamentInput>({ ...blankInput,
+  const [input, setInput] = useState({ ...blankInput, poolCount: String(blankInput.poolCount),
     name:existingTournament?.name??'', sport:existingTournament?.sport??'Volleyball',
     startsOn:existingTournament?.starts_on??randomExampleDate(),
     divisionName:existingTournament?'':'Open',
@@ -487,7 +487,7 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
       return {...old, poolScoring: updated};
     });
   };
-  const update = <K extends keyof NewTournamentInput>(field: K, value: NewTournamentInput[K]) => setInput(old => ({ ...old, [field]: value }));
+  const update = <K extends keyof typeof input>(field: K, value: (typeof input)[K]) => setInput(old => ({ ...old, [field]: value }));
   const selectPlayoffMode = (mode: 'championship' | 'multi' | 'none') => {
     setPlayoffMode(mode);
     // Presets are intentional starting points; the organizer can rename or
@@ -508,10 +508,12 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
     const nextName = input.playoffBrackets.length === 2 ? 'Bronze' : `Bracket ${input.playoffBrackets.length + 1}`;
     update('playoffBrackets', [...input.playoffBrackets, {name:nextName,format:'single',bracketReset:false}]);
   };
-  const usablePools = Math.min(input.poolCount, Math.max(1, Math.floor(teams.length / 2)));
+  const poolCount = Number(input.poolCount);
+  const validCount = Number.isInteger(poolCount) && poolCount >= 1 && poolCount <= 32;
+  const usablePools = validCount ? Math.min(poolCount, Math.max(1, Math.floor(teams.length / 2))) : 0;
   // Match the actual snake distribution; the extra team may land in the
   // final pool rather than always Pool A. Random mode balances counts equally.
-  const previewAssignments = assignPools(
+  const previewAssignments = usablePools === 0 ? [] : assignPools(
     Array.from({length:teams.length},(_,i)=>String(i)),
     Array.from({length:usablePools},(_,i)=>String(i)),
     input.seedMode, () => 0.5,
@@ -525,14 +527,15 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
     try {
       if (teams.length < 2 || teams.length > 64) throw new Error('Please enter 2–64 teams.');
       if (new Set(teams.map(x => x.toLocaleLowerCase())).size !== teams.length) throw new Error('Team names must be unique.');
-      if (input.poolCount > Math.floor(teams.length / 2)) throw new Error('Each pool needs at least two teams. Reduce the pool count.');
+      if (!validCount) throw new Error('Enter a whole number of pools from 1 to 32.');
+      if (poolCount > Math.floor(teams.length / 2)) throw new Error('Each pool needs at least two teams. Reduce the pool count.');
       validateScoringRules({targetPoints:input.targetPoints, winByTwo:input.winByTwo, pointCap:input.pointCap ?? null});
-      for (let i=0;i<input.poolCount;i++) {
+      for (let i=0;i<poolCount;i++) {
         const rule = input.poolScoring?.[i];
         if (rule?.enabled) validateScoringRules(rule);
       }
       if (!(input.divisionName??'').trim()) throw new Error('Name this competition division.');
-      await onCreate({ ...input, teamNames: teams });
+      await onCreate({ ...input, poolCount, teamNames: teams });
     } catch (e) { setLocalError(e instanceof Error ? e.message : String(e)); }
   };
   return <div className="page-enter"><button className="back-button" onClick={onBack}><ArrowLeft size={16}/> All tournaments</button>
@@ -554,9 +557,9 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
           <span className="field-hint">Use any name you like—skill level, gender, both, or something else.</span></div>
       </section>
       <section className="form-card"><div className="form-section-title"><span className="step-num">03</span><div><h2>Teams & pools</h2><p>Add a team per line and choose how they'll be distributed.</p></div></div>
-        <div className="field"><div className="field-inline"><label htmlFor="teams">Team names</label><button type="button" className="text-link" onClick={() => {setTeamText(sampleTeams.join('\n'));update('poolCount',4);}}>Use 16 sample teams <ArrowUpRight size={13}/></button></div>
+        <div className="field"><div className="field-inline"><label htmlFor="teams">Team names</label><button type="button" className="text-link" onClick={() => {setTeamText(sampleTeams.join('\n'));update('poolCount','4');}}>Use 16 sample teams <ArrowUpRight size={13}/></button></div>
           <textarea id="teams" rows={7} value={teamText} onChange={e => setTeamText(e.target.value)} placeholder={'Eagles\nWolves\nFalcons\nBears'}/><span className="field-hint">{teams.length} / 64 teams entered. Their order is their initial seed order.</span></div>
-        <div className="form-grid"><div className="field"><label htmlFor="poolCount">Number of pools</label><input id="poolCount" type="number" min={1} max={32} value={input.poolCount} onChange={e => update('poolCount',Number(e.target.value))}/></div>
+        <div className="form-grid"><div className="field"><label htmlFor="poolCount">Number of pools</label><input id="poolCount" type="number" min={1} max={32} required value={input.poolCount} onChange={e => update('poolCount',e.target.value)}/></div>
           <div className="field"><label htmlFor="seeding">Pool distribution</label><select id="seeding" value={input.seedMode} onChange={e => update('seedMode',e.target.value as 'snake'|'random')}><option value="snake">Seeded · snake</option><option value="random">Random assignment</option></select></div></div>
       </section>
       <section className="form-card"><div className="form-section-title"><span className="step-num">04</span><div><h2>Game format</h2><p>Configure pool-play scoring and playoff brackets for this division.</p></div></div>
@@ -618,9 +621,9 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
       {localError && <div className="form-error" role="alert">{localError}</div>}
       <div className="builder-buttons"><button type="button" className="button button-outline" onClick={onBack}>Cancel</button><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Creating…' : existingTournament?'Add division':'Create tournament'} <ArrowRight size={17}/></button></div>
     </div><aside className="builder-side"><div className="summary-card"><span className="eyebrow">LIVE PREVIEW</span><h3>{input.name.trim() || 'Your tournament'}</h3><p><strong>Division:</strong> {input.divisionName?.trim()||'Untitled'}</p><p>{input.sport} · {input.startsOn || 'Date TBD'}</p>
-        <div className="summary-metrics"><div><strong>{teams.length}</strong><span>Teams</span></div><div><strong>{input.poolCount}</strong><span>Pools</span></div><div><strong>{matchCount}</strong><span>Pool matches</span></div><div><strong>{matchCount*input.poolSets}</strong><span>Pool sets</span></div></div>
+        <div className="summary-metrics"><div><strong>{teams.length}</strong><span>Teams</span></div><div><strong>{validCount ? poolCount : '—'}</strong><span>Pools</span></div><div><strong>{matchCount}</strong><span>Pool matches</span></div><div><strong>{matchCount*input.poolSets}</strong><span>Pool sets</span></div></div>
         <div className="summary-label">POOLS AT A GLANCE</div>
-        {teams.length >= 2 && input.poolCount <= teams.length / 2 ? <div className="preview-pools">{poolSizes.map((n, i) => <div key={i}><span>Pool {String.fromCharCode(65+i)}</span><strong>{n} teams</strong></div>)}</div> : <div className="preview-placeholder">Add enough teams to preview pool distribution.</div>}
+        {validCount && teams.length >= 2 && poolCount <= teams.length / 2 ? <div className="preview-pools">{poolSizes.map((n, i) => <div key={i}><span>Pool {String.fromCharCode(65+i)}</span><strong>{n} teams</strong></div>)}</div> : <div className="preview-placeholder">{validCount ? 'Add enough teams to preview pool distribution.' : 'Enter a whole number of pools from 1 to 32 to see the preview.'}</div>}
         <div className="summary-divider"/>
         <div className="summary-label">PLANNED PLAYOFFS</div>
         {input.playoffBrackets.length ? input.playoffBrackets.map((b,i)=><div className="preview-formats" key={i}><span><Medal size={16}/>{b.name || 'Unnamed bracket'}</span><strong>{titleCase(b.format)} elim</strong></div>) : <p className="field-hint">Pool play only — no brackets</p>}

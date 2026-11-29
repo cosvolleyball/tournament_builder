@@ -40,6 +40,8 @@ Reusable checks, exact scope, cleanup and security-advisor notes: [tests/integra
 
 ## Already completed / verified
 
+- [x] The tournament and division wizard preserves form entries while the pool count is cleared or replaced. The pool preview resumes when the count is valid.
+
 - [x] **Find my team.** The tournament detail page lists teams in the selected division and shows the next assigned pool or playoff opponent and the last five results in schedule order. Set scores appear from the selected team’s perspective.
 
 - [x] **Tournament load and standings performance (November 28, 2026).** Pool and playoff match pages include their set scores in the same read. The pool schedule and standings share a score index. In a local 64-team round-robin fixture with 2,016 matches and 4,032 set scores, median standings calculation time across nine measured runs fell from 66 ms to 6 ms with identical rankings. These are calculation times, not full page loads. Both site fonts are served with the app. The production anonymous API accepted the embedded score reads; populated tournament behavior was tested with fixtures.
