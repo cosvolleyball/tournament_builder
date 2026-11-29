@@ -55,6 +55,8 @@ export interface PlannedBracket {
 export interface NewTournamentInput {
   divisionName?: string;
   name: string; sport: string; startsOn: string; teamNames: string[]; poolCount: number;
+  /** Zero-based pool index for each team in seed order, when reviewed during setup. */
+  poolByTeam?: number[];
   poolSets: 1 | 2; targetPoints: number; winByTwo: boolean; pointCap?: number | null;
   poolScoring?: PoolScoringOverride[]; seedMode: SeedMode;
   playoffBrackets: PlannedBracket[];

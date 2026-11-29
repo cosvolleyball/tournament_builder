@@ -511,16 +511,21 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
   const poolCount = Number(input.poolCount);
   const validCount = Number.isInteger(poolCount) && poolCount >= 1 && poolCount <= 32;
   const usablePools = validCount ? Math.min(poolCount, Math.max(1, Math.floor(teams.length / 2))) : 0;
-  // Match the actual snake distribution; the extra team may land in the
-  // final pool rather than always Pool A. Random mode balances counts equally.
-  const previewAssignments = usablePools === 0 ? [] : assignPools(
-    Array.from({length:teams.length},(_,i)=>String(i)),
-    Array.from({length:usablePools},(_,i)=>String(i)),
-    input.seedMode, () => 0.5,
-  );
-  const poolSizes = Array.from({length:usablePools},(_,i)=>
-    previewAssignments.filter(row=>row.pool_id===String(i)).length,
-  );
+  const [moves, setMoves] = useState(new Map<string,number>());
+  const [draw, setDraw] = useState(0);
+  const generated = useMemo(() => {
+    if (!usablePools) return [];
+    const assignment = assignPools(teams.map((_,i)=>String(i)),
+      Array.from({length:usablePools},(_,i)=>String(i)),input.seedMode);
+    const bySeed: number[] = [];
+    for (const row of assignment) bySeed[Number(row.team_id)] = Number(row.pool_id);
+    return bySeed;
+  }, [teams,usablePools,input.seedMode,draw]);
+  const poolByTeam = generated.map((pool,i) => {
+    const move = moves.get(teams[i]);
+    return move !== undefined && move < usablePools ? move : pool;
+  });
+  const poolSizes = Array.from({length:usablePools},(_,i)=>poolByTeam.filter(pool=>pool===i).length);
   const matchCount = poolSizes.reduce((sum, n) => sum + n * (n - 1) / 2, 0);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setLocalError('');
@@ -535,7 +540,7 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
         if (rule?.enabled) validateScoringRules(rule);
       }
       if (!(input.divisionName??'').trim()) throw new Error('Name this competition division.');
-      await onCreate({ ...input, poolCount, teamNames: teams });
+      await onCreate({ ...input, poolCount, teamNames: teams, poolByTeam });
     } catch (e) { setLocalError(e instanceof Error ? e.message : String(e)); }
   };
   return <div className="page-enter"><button className="back-button" onClick={onBack}><ArrowLeft size={16}/> All tournaments</button>
@@ -560,7 +565,24 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
         <div className="field"><div className="field-inline"><label htmlFor="teams">Team names</label><button type="button" className="text-link" onClick={() => {setTeamText(sampleTeams.join('\n'));update('poolCount','4');}}>Use 16 sample teams <ArrowUpRight size={13}/></button></div>
           <textarea id="teams" rows={7} value={teamText} onChange={e => setTeamText(e.target.value)} placeholder={'Eagles\nWolves\nFalcons\nBears'}/><span className="field-hint">{teams.length} / 64 teams entered. Their order is their initial seed order.</span></div>
         <div className="form-grid"><div className="field"><label htmlFor="poolCount">Number of pools</label><input id="poolCount" type="number" min={1} max={32} required value={input.poolCount} onChange={e => update('poolCount',e.target.value)}/></div>
-          <div className="field"><label htmlFor="seeding">Pool distribution</label><select id="seeding" value={input.seedMode} onChange={e => update('seedMode',e.target.value as 'snake'|'random')}><option value="snake">Seeded · snake</option><option value="random">Random assignment</option></select></div></div>
+          <div className="field"><label htmlFor="seeding">Pool distribution</label><select id="seeding" value={input.seedMode} onChange={e => {setMoves(new Map()); update('seedMode',e.target.value as 'snake'|'random');}}><option value="snake">Seeded · snake</option><option value="random">Random assignment</option></select></div></div>
+        {usablePools === poolCount && poolCount > 1 && teams.length <= 64 && new Set(teams).size === teams.length &&
+          <details className="pool-lineups"><summary>Review and edit pools</summary>
+            <p className="field-hint">Choose a destination beside any team to move it. Each pool needs at least two teams when saved.</p>
+            <button type="button" className="button button-outline small" onClick={()=>{
+              setMoves(new Map()); setDraw(n=>n+1);
+            }}>{input.seedMode==='random' ? 'Redraw random pools' : 'Reset to seeded snake'}</button>
+            <div className="lineup-grid">{poolSizes.map((size,pool)=><section key={pool}>
+              <h3>Pool {String.fromCharCode(65+pool)} · {size} teams</h3>
+              {size<2 && <p className="field-hint">Needs {2-size} more {size===1?'team':'teams'}.</p>}
+              {teams.map((name,i)=>poolByTeam[i]===pool && <label key={name}><span>{name}</span>
+                <select aria-label={'Pool for '+name} value={pool} onChange={e=>{
+                  const destination=Number(e.target.value);
+                  setMoves(old=>new Map(old).set(name,destination));
+                }}>{poolSizes.map((_,j)=><option key={j} value={j}>Pool {String.fromCharCode(65+j)}</option>)}</select>
+              </label>)}
+            </section>)}</div>
+          </details>}
       </section>
       <section className="form-card"><div className="form-section-title"><span className="step-num">04</span><div><h2>Game format</h2><p>Configure pool-play scoring and playoff brackets for this division.</p></div></div>
         <div className="form-grid"><div className="field"><label htmlFor="sets">Sets per pool matchup</label><select id="sets" value={input.poolSets} onChange={e => update('poolSets', Number(e.target.value) as 1|2)}><option value={1}>1 fixed set</option><option value={2}>2 fixed sets (1–1 allowed)</option></select></div>
