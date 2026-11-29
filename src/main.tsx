@@ -13,6 +13,7 @@ import { assignPools, createBundle, groupScoresByMatch, scoreError, scoringForPo
 import { previewSingleElimination, suggestedAssignments, validateAssignments, playoffRoundCount, rankedPoolTeams, qualifiedTeamIds, distributeQualifiers, suggestedByeFreeWildcards, byeFreeAssignmentsError, type QualificationRule } from './playoffs';
 import { effectiveRoundRule, evaluateSeries, roundRuleError, scorePairs } from './playoffFormats';
 import { addCompetitionDivision, changeStatus, correctPlayoffScore, createTournament, deleteTournament, demoMode, finalizePoolAndCreatePlayoffs, getTournament, listPublishedTournaments, listTournaments, submitPlayoffScore, submitScore, supabase, type PublishedTournament } from './repository';
+import { finalizedSeeds, firstOpenPoolRound, playoffRoundLock } from './roundProgression';
 import { TeamView } from './TeamView';
 import './style.css';
 
@@ -742,9 +743,10 @@ function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDe
       </div></div>}
     {tab === 'pools' && <div className="pool-play-area"><div className="pool-switcher">{bundle.pools.map(pool => <button key={pool.id} className={firstPool===pool.id?'active':''} onClick={()=>setActivePool(pool.id)}>{pool.label}</button>)}</div>
       {bundle.pools.filter(p=>p.id===firstPool).map(pool => <PoolPanel key={pool.id} pool={pool} bundle={bundle} isOwner={isOwner} teamName={teamName} onEdit={setEditingMatch}/>)}</div>}
-    {tab === 'playoffs' && <PlayoffPanel key={`${bundle.tournament.id}:${bundle.selectedCompetitionDivisionId??''}`} bundle={bundle}
+    {tab === 'playoffs' && (!isOwner && !['playoffs', 'completed'].includes(t.status)
+      ? <ReviewStandings bundle={bundle} isOwner={false} running={false}/> : <PlayoffPanel key={`${bundle.tournament.id}:${bundle.selectedCompetitionDivisionId??''}`} bundle={bundle}
       isOwner={isOwner} busy={busy} onFinalize={onFinalize}
-      onPlayoffScore={onPlayoffScore}/>}
+      onPlayoffScore={onPlayoffScore}/>)}
     {isOwner && tab === 'overview' && <div className="tournament-delete-area">
       <span>Remove this tournament and all its results permanently.</span>
       <button type="button" className="danger-text" disabled={busy} onClick={onDelete}>Permanently delete tournament</button>
@@ -850,7 +852,8 @@ function DoubleEliminationMatches({bracketName,matches,bundle,teamName,busy,isOw
     const winsA=allScores.filter(s=>s.score_a>s.score_b).length;
     const winsB=allScores.filter(s=>s.score_b>s.score_a).length;
     const rule=effectiveRoundRule(bundle,match.bracket_id,match.round_number);
-    const ready=match.status==='scheduled' && !!match.team_a_id && !!match.team_b_id
+    const lock = isOwner ? null : playoffRoundLock(match, matches);
+    const ready=!lock && match.status==='scheduled' && !!match.team_a_id && !!match.team_b_id
       && bundle.tournament.status==='playoffs';
     const label=match.playoff_phase==='grand'?'Grand Final 1'
       :match.playoff_phase==='reset'?'Grand Final 2 (if needed)'
@@ -866,7 +869,7 @@ function DoubleEliminationMatches({bracketName,matches,bundle,teamName,busy,isOw
       <small className="bracket-match-status">{match.status==='completed'
         ? `${rule.best_of===1?'Single set':`Best of ${rule.best_of}`} · ${allScores.map(s=>`${s.score_a}–${s.score_b}`).join(' / ')}`
         :match.status==='bye'?'Automatic bye · no score required'
-        :ready?`${rule.best_of===1?'Single set':`Best of ${rule.best_of}`} · Ready for score`:'Waiting for previous results'}</small>
+        :ready?`${rule.best_of===1?'Single set':`Best of ${rule.best_of}`} · Ready for score`:match.status==='forfeit'?'Forfeit':lock ?? 'Waiting for previous results'}</small>
       {(ready || (isOwner && match.status==='completed')) &&
         <button className="score-action" type="button" disabled={busy}
           onClick={()=>onEnter(match)}>{match.status==='completed'?'Edit score':'Enter score'} <ChevronRight size={14}/></button>}
@@ -940,6 +943,31 @@ function DoubleEliminationMatches({bracketName,matches,bundle,teamName,busy,isOw
       </div>
     </section>
   </div>;
+}
+
+function ReviewStandings({ bundle, isOwner, running }: { bundle: TournamentBundle; isOwner: boolean; running: boolean }) {
+  const complete = bundle.matches.filter(m => m.status === 'completed').length;
+  const allComplete = complete === bundle.matches.length;
+  return (
+    <div className="white-card playoff-review-card">
+      <div className="card-heading"><h2>{running ? (bundle.divisions.length ? 'Playoff brackets' : 'Final pool standings') : isOwner ? 'Organizer pool review' : 'Live pool standings'}</h2>
+        <span className="subtle-tag">{complete} of {bundle.matches.length} pool matches</span></div>
+      <p className="review-format-note">{running
+        ? 'Pool rankings are finalized. Follow results and advancing teams below.'
+        : !isOwner ? (bundle.divisions.length ? 'Waiting for the organizer to finalize playoff seeds and bracket assignments.' : 'Waiting for the organizer to finalize pool standings.')
+        : allComplete ? 'All pool match scores are recorded. Review rankings and seed assignments before locking the results.'
+          : 'Pool play is in progress. Playoff assignments below are provisional until every pool match is recorded.'}</p>
+      <div className="review-standings">
+        {bundle.pools.map(pool => <div className="review-pool" key={pool.id}>
+          <h3>{pool.label}</h3>
+          {standingsForPool(bundle,pool.id).map(row => <div className="review-standing" key={row.team.id}>
+            <span>{row.rank}. {row.team.name}</span>
+            <small>{row.wins}–{row.losses} sets · {(row.winPct * 100).toFixed(1)}%</small>
+          </div>)}
+        </div>)}
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -1044,23 +1072,7 @@ function PlayoffPanel({ bundle, isOwner, busy, onFinalize, onPlayoffScore }: {
   };
 
   return <div className="playoff-stack">
-    <div className="white-card playoff-review-card">
-      <div className="card-heading"><h2>{running ? 'Playoff brackets' : 'Organizer pool review'}</h2>
-        <span className="subtle-tag">{complete} of {bundle.matches.length} pool matches</span></div>
-      <p className="review-format-note">{running
-        ? 'Pool rankings are finalized. Follow results and advancing teams below.'
-        : allComplete ? 'All pool match scores are recorded. Review rankings and seed assignments before locking the results.'
-          : 'Pool play is in progress. Playoff assignments below are provisional until every pool match is recorded.'}</p>
-      <div className="review-standings">
-        {bundle.pools.map(pool => <div className="review-pool" key={pool.id}>
-          <h3>{pool.label}</h3>
-          {standingsForPool(bundle,pool.id).map(row => <div className="review-standing" key={row.team.id}>
-            <span>{row.rank}. {row.team.name}</span>
-            <small>{row.wins}–{row.losses} sets · {(row.winPct * 100).toFixed(1)}%</small>
-          </div>)}
-        </div>)}
-      </div>
-    </div>
+    <ReviewStandings bundle={bundle} isOwner={isOwner} running={running}/>
 
     {!running && isOwner && brackets.length>0 && <div className="white-card playoff-review-card">
       <div className="card-heading"><h2>Who qualifies for playoffs?</h2>
@@ -1249,6 +1261,9 @@ function PlayoffPanel({ bundle, isOwner, busy, onFinalize, onPlayoffScore }: {
         <div className="card-heading"><div><h2>{bracket.name} bracket</h2>
           <p className="section-desc">{bracket.format === 'single' ? 'Single elimination' : 'Double elimination'}</p></div>
           <span className="subtle-tag">{champion ? `Champion: ${champion}` : bracket.status ?? 'Active'}</span></div>
+        <details className="approved-seeds" open><summary>Finalized seeds · {bracket.name}</summary>
+          <ol>{finalizedSeeds(matches).map(({seed,id}) => <li key={id} value={seed}>{teamName(id)}</li>)}</ol>
+        </details>
         {bracket.format==='double' ? <DoubleEliminationMatches
           bracketName={bracket.name} matches={matches} bundle={bundle} teamName={teamName}
           busy={busy} isOwner={isOwner} onEnter={setActiveMatch}/> : <EliminationBracket
@@ -1260,7 +1275,8 @@ function PlayoffPanel({ bundle, isOwner, busy, onFinalize, onPlayoffScore }: {
               const winsA=allScores.filter(score=>score.score_a>score.score_b).length;
               const winsB=allScores.filter(score=>score.score_b>score.score_a).length;
               const rule=effectiveRoundRule(bundle,bracket.id,round);
-              const ready = match.status === 'scheduled' && !!match.team_a_id && !!match.team_b_id
+              const lock = isOwner ? null : playoffRoundLock(match, matches);
+              const ready = !lock && match.status === 'scheduled' && !!match.team_a_id && !!match.team_b_id
                 && t.status === 'playoffs';
               const winningTeamA = match.status==='completed' && winsA>winsB;
               const winningTeamB = match.status==='completed' && winsB>winsA;
@@ -1282,7 +1298,7 @@ function PlayoffPanel({ bundle, isOwner, busy, onFinalize, onPlayoffScore }: {
                     ? 'Automatic advance' : match.status === 'completed'
                       ? `${rule.best_of===1?'Single set':`Best of ${rule.best_of}`} · ${allScores.map(s=>`${s.score_a}–${s.score_b}`).join(' / ')}`
                       : ready ? `${rule.best_of===1?'Single set':`Best of ${rule.best_of}`} · Ready for score`
-                      : 'Awaiting previous winners'}</small>
+                      : match.status==='forfeit' ? 'Forfeit' : lock ?? 'Awaiting previous winners'}</small>
                   {(ready || (isOwner && bracket.format==='single' && match.status === 'completed')) &&
                     <button className="score-action" type="button" disabled={busy}
                       onClick={() => setActiveMatch(match)}>
@@ -1371,13 +1387,16 @@ function PoolPanel({ pool, bundle, isOwner, teamName, onEdit }: {
   // score for a scheduled match, but cannot overwrite an existing result.
   const publicMaySubmit = !isOwner && !demoMode && status === 'pool_play';
   const permitted = ownerMayEdit || publicMaySubmit;
+  const openRound = firstOpenPoolRound(matches);
   return <div className="pool-columns"><div className="white-card"><div className="card-heading"><h2>{pool.label} standings</h2><span className="subtle-tag">Live results</span></div><div className="table-scroll"><table className="standings-table"><thead><tr><th>#</th><th>TEAM</th><th>SW</th><th>SL</th><th>WIN %</th><th>PF</th><th>PA</th></tr></thead><tbody>{standings.map(s=><tr key={s.team.id}><td><span className={`rank-number ${s.rank<=2?'top-rank':''}`}>{s.rank}</span></td><td className="team-cell">{s.team.name}</td><td>{s.wins}</td><td>{s.losses}</td><td className="pct-cell">{(s.winPct*100).toFixed(1)}%</td><td>{s.pointsFor}</td><td>{s.pointsAgainst}</td></tr>)}</tbody></table></div>
     <p className="table-caption">SW = sets won · SL = sets lost · PF/PA = points for/against. Ties: head-to-head for exactly two teams, then point ratio and normalized differential.</p></div>
     <div className="white-card"><div className="card-heading"><div><h2>Match schedule</h2><p className="section-desc">{matches.filter(m=>m.status==='completed').length} of {matches.length} complete</p></div><span className="subtle-tag">{bundle.tournament.pool_sets} set{bundle.tournament.pool_sets>1?'s':''} each</span></div>
     <p className="table-caption">Pool rules: first to {scoringForPool(bundle,pool.id).targetPoints}{scoringForPool(bundle,pool.id).winByTwo?', win by 2':''}{scoringForPool(bundle,pool.id).pointCap != null ? `, cap ${scoringForPool(bundle,pool.id).pointCap}` : ''}.</p>
-      <div className="match-list">{matches.map(m=>{const scores = scoresByMatch.get(m.id) ?? [];return <div className="match-row" key={m.id}><div className="match-left"><span className="match-seq">R{m.round_number}</span><div className="match-teams"><strong>{teamName(m.team_a_id)} <span>vs</span> {teamName(m.team_b_id)}</strong><small>{m.status==='completed'?'Final score':'Not played'}</small></div></div>
+      <div className="match-list">{matches.map(m=>{const scores = scoresByMatch.get(m.id) ?? [];
+        const locked = publicMaySubmit && m.status === 'scheduled' && m.round_number > openRound;
+        return <div className="match-row" key={m.id}><div className="match-left"><span className="match-seq">R{m.round_number}</span><div className="match-teams"><strong>{teamName(m.team_a_id)} <span>vs</span> {teamName(m.team_b_id)}</strong><small>{m.status==='completed'?'Final score':locked ? `Waiting for pool round ${openRound} to finish` : 'Not played'}</small></div></div>
       <div className="match-right">{scores.length?<div className="small-scores">{scores.map(s=><span key={s.set_number}>{s.score_a}–{s.score_b}</span>)}</div>:<span className="awaiting">—</span>}
-        {permitted && (ownerMayEdit || m.status === 'scheduled') && <button className="score-action" onClick={()=>onEdit(m)}>{m.status==='completed'?'Edit score':isOwner?'Enter score':'Submit score'}<ChevronRight size={15}/></button>}
+        {permitted && !locked && (ownerMayEdit || m.status === 'scheduled') && <button className="score-action" onClick={()=>onEdit(m)}>{m.status==='completed'?'Edit score':isOwner?'Enter score':'Submit score'}<ChevronRight size={15}/></button>}
       </div></div>})}</div>
       {!permitted && isOwner && <p className="table-caption">Publish the tournament and start pool play to enable score entry.</p>}
       {!isOwner && status === 'pool_play' && <p className="table-caption">Players can submit scores for unfinished matches without signing in. Once submitted, only the organizer can correct a result. Results refresh approximately every 15 seconds.</p>}
