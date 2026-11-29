@@ -9,7 +9,7 @@
  * all writes rely on Supabase Auth + database Row Level Security.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { readAllPages, readScoresByMatchIds } from './queryPages';
+import { readAllPages } from './queryPages';
 import type {
   TournamentBundle, Tournament, TournamentStatus, SetScore,
   Team, Pool, PoolTeam, Match, Division, BracketAssignments, PlayoffMatch, PlayoffRoundRule, RoundRulesByBracket,
@@ -141,32 +141,26 @@ export async function getTournament(id: string, divisionId?: string | null): Pro
 
   // Independent division records (including both pool and playoff fixtures)
   // load in the same batch instead of fetching playoff fixtures afterward.
+  // Page by match. Each match embeds at most five set scores, including an
+  // empty array for unplayed matches. Both reads use the caller’s RLS policies.
+  const matchFields = 'id,tournament_id,division_id,pool_id,bracket_id,team_a_id,team_b_id,round_number,sequence,status,playoff_phase,set_scores(match_id,set_number,score_a,score_b)';
   const [teamsResult, poolsResult, poolTeamsResult, rawMatches, bracketsResult, rulesResult, rawPlayoffs] = await Promise.all([
     db.from('teams').select('*').eq('division_id', chosen.id).order('seed'),
     db.from('pools').select('*').eq('division_id', chosen.id).order('sort_order'),
     db.from('pool_teams').select('*').eq('division_id', chosen.id),
-    readAllPages((start, end) => db.from('matches').select('*')
+    readAllPages((start, end) => db.from('matches').select(matchFields)
       .eq('division_id', chosen.id).eq('stage', 'pool')
-      .order('sequence').order('id').range(start, end)),
+      .order('sequence').order('id').order('set_number', {referencedTable: 'set_scores'}).range(start, end)),
     db.from('playoff_brackets').select('*').eq('division_id', chosen.id).order('sort_order'),
     db.from('playoff_round_rules').select('*').eq('division_id', chosen.id).order('round_number'),
-    readAllPages((start, end) => db.from('matches').select('*')
+    readAllPages((start, end) => db.from('matches').select(matchFields)
       .eq('division_id', chosen.id).eq('stage', 'playoff')
-      .order('round_number').order('sequence').order('id').range(start, end)),
+      .order('round_number').order('sequence').order('id').order('set_number', {referencedTable: 'set_scores'}).range(start, end)),
   ]);
   for (const result of [teamsResult, poolsResult, poolTeamsResult, bracketsResult, rulesResult]) check(result.error);
 
-  // Read score rows in bounded ID groups: one division can have 2,016 pool
-  // matches and 4,032 set scores. A single .in() or select() silently loses
-  // results at the default 1,000-row cap (and can exceed URL length limits).
-  const matchIds = rawMatches.map(m => m.id);
-  const playoffIds = rawPlayoffs.map(m => m.id);
-  const [scoreRows, playoffScoreRows] = await Promise.all([
-    readScoresByMatchIds(matchIds, (ids, start, end) => db.from('set_scores').select('*')
-      .in('match_id', ids).order('match_id').order('set_number').range(start, end)),
-    readScoresByMatchIds(playoffIds, (ids, start, end) => db.from('set_scores').select('*')
-      .in('match_id', ids).order('match_id').order('set_number').range(start, end)),
-  ]);
+  const scoreRows = rawMatches.flatMap(match => match.set_scores);
+  const playoffScoreRows = rawPlayoffs.flatMap(match => match.set_scores);
 
   const teams: Team[] = (teamsResult.data ?? []).map(row => ({
     id: row.id, tournament_id: row.tournament_id, name: row.name, seed: row.seed,

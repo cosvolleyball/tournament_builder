@@ -1,6 +1,6 @@
 # Tournament Builder — Backlog
 
-_Last updated: November 15, 2026_
+_Last updated: November 28, 2026_
 
 **Status:** Public beta; no currently confirmed release-blocking defect.  
 **Live site:** https://cosvolleyball.github.io/tournament_builder/  
@@ -39,6 +39,8 @@ Reusable checks, exact scope, cleanup and security-advisor notes: [tests/integra
 - **Very large tournaments / pagination:** [PR #1](https://github.com/cosvolleyball/tournament_builder/pull/1) was merged and deployed, and automated tests passed (37/37 total tests on QA branch). Deliberately defer creating a >1,000-row live tournament or requesting manual verification; revisit only if real user feedback shows a need.
 
 ## Already completed / verified
+
+- [x] **Tournament load and standings performance (November 28, 2026).** Pool and playoff match pages include their set scores in the same read. The pool schedule and standings share a score index. In a local 64-team round-robin fixture with 2,016 matches and 4,032 set scores, median standings calculation time across nine measured runs fell from 66 ms to 6 ms with identical rankings. These are calculation times, not full page loads. Both site fonts are served with the app. The production anonymous API accepted the embedded score reads; populated tournament behavior was tested with fixtures.
 
 - [x] **November 15, 2026 regression checks:** 42/42 Vitest tests and production-configured TypeScript/Vite build passed; `npm audit --omit=dev` reported zero vulnerabilities. Read-only advisor/function-grant audit confirmed intentional public scoring and blocked internal/event-trigger execution.
 

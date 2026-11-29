@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import type { BracketAssignments, Match, NewTournamentInput, PlannedBracket, PlayoffMatch, PlayoffRoundRule, RoundRulesByBracket, Pool, SetScore, Tournament, TournamentBundle } from './types';
-import { assignPools, createBundle, scoreError, scoringForPool, standingsForPool, validateScoringRules } from './engine';
+import { assignPools, createBundle, groupScoresByMatch, scoreError, scoringForPool, standingsForPool, validateScoringRules } from './engine';
 import { previewSingleElimination, suggestedAssignments, validateAssignments, playoffRoundCount, rankedPoolTeams, qualifiedTeamIds, distributeQualifiers, suggestedByeFreeWildcards, byeFreeAssignmentsError, type QualificationRule } from './playoffs';
 import { effectiveRoundRule, evaluateSeries, roundRuleError, scorePairs } from './playoffFormats';
 import { addCompetitionDivision, changeStatus, correctPlayoffScore, createTournament, deleteTournament, demoMode, finalizePoolAndCreatePlayoffs, getTournament, listPublishedTournaments, listTournaments, submitPlayoffScore, submitScore, supabase, type PublishedTournament } from './repository';
@@ -1334,7 +1334,8 @@ function PlayoffScoreModal({ match, bundle, teamName, busy, onClose, onSave }: {
 function PoolPanel({ pool, bundle, isOwner, teamName, onEdit }: {
   pool: Pool; bundle: TournamentBundle; isOwner: boolean; teamName: (id:string)=>string; onEdit: (match:Match)=>void;
 }) {
-  const standings = standingsForPool(bundle,pool.id);
+  const scoresByMatch = useMemo(() => groupScoresByMatch(bundle.scores), [bundle.scores]);
+  const standings = useMemo(() => standingsForPool(bundle,pool.id,scoresByMatch), [bundle,pool.id,scoresByMatch]);
   const matches = bundle.matches.filter(m => m.pool_id === pool.id);
   const status = bundle.tournament.status;
   const ownerMayEdit = isOwner && ['published', 'pool_play'].includes(status);
@@ -1346,7 +1347,7 @@ function PoolPanel({ pool, bundle, isOwner, teamName, onEdit }: {
     <p className="table-caption">SW = sets won · SL = sets lost · PF/PA = points for/against. Ties: head-to-head for exactly two teams, then point ratio and normalized differential.</p></div>
     <div className="white-card"><div className="card-heading"><div><h2>Match schedule</h2><p className="section-desc">{matches.filter(m=>m.status==='completed').length} of {matches.length} complete</p></div><span className="subtle-tag">{bundle.tournament.pool_sets} set{bundle.tournament.pool_sets>1?'s':''} each</span></div>
     <p className="table-caption">Pool rules: first to {scoringForPool(bundle,pool.id).targetPoints}{scoringForPool(bundle,pool.id).winByTwo?', win by 2':''}{scoringForPool(bundle,pool.id).pointCap != null ? `, cap ${scoringForPool(bundle,pool.id).pointCap}` : ''}.</p>
-      <div className="match-list">{matches.map(m=>{const scores = bundle.scores.filter(s=>s.match_id===m.id).sort((a,b)=>a.set_number-b.set_number);return <div className="match-row" key={m.id}><div className="match-left"><span className="match-seq">R{m.round_number}</span><div className="match-teams"><strong>{teamName(m.team_a_id)} <span>vs</span> {teamName(m.team_b_id)}</strong><small>{m.status==='completed'?'Final score':'Not played'}</small></div></div>
+      <div className="match-list">{matches.map(m=>{const scores = scoresByMatch.get(m.id) ?? [];return <div className="match-row" key={m.id}><div className="match-left"><span className="match-seq">R{m.round_number}</span><div className="match-teams"><strong>{teamName(m.team_a_id)} <span>vs</span> {teamName(m.team_b_id)}</strong><small>{m.status==='completed'?'Final score':'Not played'}</small></div></div>
       <div className="match-right">{scores.length?<div className="small-scores">{scores.map(s=><span key={s.set_number}>{s.score_a}–{s.score_b}</span>)}</div>:<span className="awaiting">—</span>}
         {permitted && (ownerMayEdit || m.status === 'scheduled') && <button className="score-action" onClick={()=>onEdit(m)}>{m.status==='completed'?'Edit score':isOwner?'Enter score':'Submit score'}<ChevronRight size={15}/></button>}
       </div></div>})}</div>

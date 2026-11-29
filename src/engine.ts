@@ -98,16 +98,26 @@ export function createBundle(input: NewTournamentInput): TournamentBundle {
   return { tournament, teams, pools, poolTeams, matches, scores: [], divisions, competitionDivisionName };
 }
 
-export function countCompleteMatchSets(match: Match, scores: SetScore[], required: number): SetScore[] {
-  const setScores = scores.filter(s => s.match_id === match.id);
-  return setScores.length === required ? setScores : [];
+export function groupScoresByMatch(scores: SetScore[]): Map<string, SetScore[]> {
+  const grouped = new Map<string, SetScore[]>();
+  for (const score of scores) {
+    const existing = grouped.get(score.match_id);
+    if (existing) existing.push(score);
+    else grouped.set(score.match_id, [score]);
+  }
+  for (const sets of grouped.values()) sets.sort((a,b) => a.set_number - b.set_number);
+  return grouped;
 }
 
 export interface Standing {
   team: Team; wins: number; losses: number; played: number; pointsFor: number;
   pointsAgainst: number; winPct: number; pointRatio: number; avgDiff: number; rank: number;
 }
-export function standingsForPool(bundle: TournamentBundle, poolId: string): Standing[] {
+export function standingsForPool(bundle: TournamentBundle, poolId: string, scoresByMatch = groupScoresByMatch(bundle.scores)): Standing[] {
+  const completedSets = (id: string) => {
+    const sets = scoresByMatch.get(id);
+    return sets?.length === bundle.tournament.pool_sets ? sets : [];
+  };
   const members = bundle.poolTeams.filter(x => x.pool_id === poolId);
   const byId = new Map(bundle.teams.map(team => [team.id, team]));
   const records = members.map(row => ({
@@ -119,7 +129,7 @@ export function standingsForPool(bundle: TournamentBundle, poolId: string): Stan
   for (const match of matches) {
     const a = map.get(match.team_a_id), b = map.get(match.team_b_id);
     if (!a || !b) continue;
-    for (const set of countCompleteMatchSets(match, bundle.scores, bundle.tournament.pool_sets)) {
+    for (const set of completedSets(match.id)) {
       a.played++; b.played++;
       a.pointsFor += set.score_a; a.pointsAgainst += set.score_b;
       b.pointsFor += set.score_b; b.pointsAgainst += set.score_a;
@@ -137,7 +147,7 @@ export function standingsForPool(bundle: TournamentBundle, poolId: string): Stan
     let awins = 0, bwins = 0;
     for (const match of matches) {
       if (![match.team_a_id, match.team_b_id].includes(a.team.id) || ![match.team_a_id, match.team_b_id].includes(b.team.id)) continue;
-      for (const s of countCompleteMatchSets(match, bundle.scores, bundle.tournament.pool_sets)) {
+      for (const s of completedSets(match.id)) {
         const winner = s.score_a > s.score_b ? match.team_a_id : match.team_b_id;
         if (winner === a.team.id) awins++; else bwins++;
       }
