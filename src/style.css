@@ -317,3 +317,14 @@
   .public-directory-heading { align-items: flex-start; gap: 10px; }
   .public-directory-heading .button { margin-top: 2px; }
 }
+
+.team-finder { max-width: 46rem; }
+.team-finder .field { max-width: 26rem; }
+.team-finder h2 { font-size: 1.1rem; }
+.team-next { margin: 1.25rem 0 1.75rem; padding: 1rem; background: #edf5ff; border-radius: .75rem; }
+.team-next strong { font-size: 1.4rem; overflow-wrap: anywhere; }
+.team-next p { margin: .5rem 0 0; }
+.team-finder ul { padding: 0; margin: 0; list-style: none; }
+.team-finder li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .8rem 0; border-bottom: 1px solid #e1e8f2; }
+.team-finder li div { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.team-finder small { display: block; margin-top: .25rem; color: #52637b; }

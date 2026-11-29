@@ -13,10 +13,11 @@ import { assignPools, createBundle, groupScoresByMatch, scoreError, scoringForPo
 import { previewSingleElimination, suggestedAssignments, validateAssignments, playoffRoundCount, rankedPoolTeams, qualifiedTeamIds, distributeQualifiers, suggestedByeFreeWildcards, byeFreeAssignmentsError, type QualificationRule } from './playoffs';
 import { effectiveRoundRule, evaluateSeries, roundRuleError, scorePairs } from './playoffFormats';
 import { addCompetitionDivision, changeStatus, correctPlayoffScore, createTournament, deleteTournament, demoMode, finalizePoolAndCreatePlayoffs, getTournament, listPublishedTournaments, listTournaments, submitPlayoffScore, submitScore, supabase, type PublishedTournament } from './repository';
+import { TeamView } from './TeamView';
 import './style.css';
 
 type Screen = 'home' | 'new' | 'detail' | 'addDivision';
-type DetailTab = 'overview' | 'pools' | 'playoffs';
+type DetailTab = 'overview' | 'team' | 'pools' | 'playoffs';
 const sampleTeams = Array.from({ length: 16 }, (_, i) => `Team ${i + 1}`);
 const today = new Date().toISOString().slice(0, 10);
 const blankInput: NewTournamentInput = {
@@ -636,6 +637,7 @@ function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDe
   onPlayoffScore: (match: PlayoffMatch, scores: SetScore[]) => Promise<void>;
 }) {
   const [tab, setTab] = useState<DetailTab>('overview');
+  const [teamId,setTeamId] = useState('');
   const [activePool, setActivePool] = useState(bundle.pools[0]?.id ?? '');
   const [editingMatch, setEditingMatch] = useState<Match | null>(null);
   const [copied, setCopied] = useState(false);
@@ -691,7 +693,8 @@ function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDe
     </section>
     {demoMode && <div className="demo-banner"><LockKeyhole size={17}/><span>Demo mode: your tournament is saved in this browser only. Public links and multi-device access require a connected Supabase project.</span></div>}
     <div className="detail-metrics"><Metric icon={<UsersRound size={20}/>} label="Teams" value={String(bundle.teams.length)} hint="Registered"/><Metric icon={<ListChecks size={20}/>} label="Pool matchups" value={String(scheduled)} hint={`${scheduled*t.pool_sets} scheduled sets`}/><Metric icon={<CheckCircle2 size={20}/>} label="Results entered" value={`${complete}/${scheduled}`} hint={`${scheduled ? Math.round(100*complete/scheduled) : 0}% completed`}/></div>
-    <div className="tabs" role="tablist" aria-label="Tournament sections">{([['overview','Overview'],['pools','Pool play & scores'],['playoffs','Playoffs']] as const).map(([key,label]) => <button key={key} role="tab" aria-selected={tab===key} className={tab===key?'active':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
+    <div className="tabs" role="tablist" aria-label="Tournament sections">{([['overview','Overview'],['team','Find my team'],['pools','Pool play & scores'],['playoffs','Playoffs']] as const).map(([key,label]) => <button key={key} role="tab" aria-selected={tab===key} className={tab===key?'active':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
+    {tab === 'team' && <TeamView bundle={bundle} teamId={teamId} onSelect={setTeamId}/>}
     {tab === 'overview' && <div className="overview-layout"><div className="white-card"><div className="card-heading"><h2>Competition structure</h2><span className="subtle-tag">{structureStatus}</span></div><p className="section-desc">{structureDescription}</p>
       <div className="structure-rows"><div><span className="structure-icon"><UsersRound size={19}/></span><div><strong>Pool play</strong><small>{bundle.pools.length} pools · {complete}/{scheduled} match results entered · {t.pool_sets} set{t.pool_sets > 1 ? 's' : ''} per matchup</small></div>{poolsComplete ? <CheckCircle2 size={19} className="ok" aria-label="Pool play complete"/> : <span className="soon">{complete > 0 ? 'IN PROGRESS' : 'SCHEDULED'}</span>}</div>
         {bundle.divisions.length ? bundle.divisions.map(bracket => {
