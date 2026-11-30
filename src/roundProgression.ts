@@ -1,5 +1,5 @@
 import { seedPositions } from './playoffs';
-import type { Match, PlayoffMatch, SetScore, TournamentBundle, TournamentStatus } from './types';
+import type { Division, Match, PlayoffMatch, SetScore, TournamentBundle, TournamentStatus } from './types';
 
 /** The caller supplies just the matches in the selected pool. */
 export function firstOpenPoolRound(matches: Match[]): number {
@@ -71,4 +71,14 @@ export function decidedWinner(match: PlayoffMatch, scores: SetScore[]): string |
   for (const set of scores) if (set.match_id === match.id) margin += Math.sign(set.score_a - set.score_b);
   if (margin === 0) return null;
   return margin > 0 ? match.team_a_id : match.team_b_id;
+}
+
+export function bracketChampion(bracket: Division, matches: PlayoffMatch[], scores: SetScore[]): string | null {
+  if (bracket.champion_team_id) return bracket.champion_team_id;
+  if (bracket.format !== 'single' || (bracket.status && bracket.status !== 'completed')) return null;
+  // Single elimination stores the final result and can leave champion_team_id empty.
+  const field = matches.filter(m => m.bracket_id === bracket.id);
+  const finalRound = Math.max(0, ...field.map(m => m.round_number));
+  const final = field.find(m => m.round_number === finalRound);
+  return final ? decidedWinner(final, scores) : null;
 }

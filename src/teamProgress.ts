@@ -1,4 +1,4 @@
-import { decidedWinner } from './roundProgression';
+import { bracketChampion, decidedWinner } from './roundProgression';
 import type { Match, PlayoffMatch, TournamentBundle } from './types';
 
 export type TeamFixture = Match | PlayoffMatch;
@@ -28,7 +28,7 @@ export function teamProgress(bundle: TournamentBundle, teamId: string) {
   const scores = bundle.playoffScores ?? [];
 
   function status(): string {
-    if (bracket?.champion_team_id === teamId) return `${bracket.name} champion`;
+    if (bracket && bracketChampion(bracket, playoffs, scores) === teamId) return `${bracket.name} champion`;
     if (next) {
       if ('playoff_phase' in next) {
         if (next.playoff_phase === 'lower') return 'Advanced to the losers’ bracket';
@@ -58,8 +58,6 @@ export function teamProgress(bundle: TournamentBundle, teamId: string) {
     const won = winner === teamId;
     if (bracket.format === 'single') {
       if (!won) return `Eliminated from the ${bracket.name} bracket`;
-      const finalRound = Math.max(...playoffs.filter(m => m.bracket_id === bracket.id).map(m => m.round_number));
-      if (bracket.status === 'completed' && latest.round_number === finalRound) return `${bracket.name} champion`;
     } else {
       if (latest.playoff_phase === 'grand' && bracket.bracket_reset && winner === latest.team_b_id)
         return 'Waiting for the grand-final reset matchup';

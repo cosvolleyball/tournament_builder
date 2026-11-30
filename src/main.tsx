@@ -13,7 +13,7 @@ import { assignPools, createBundle, groupScoresByMatch, scoreError, scoringForPo
 import { previewSingleElimination, suggestedAssignments, validateAssignments, playoffRoundCount, rankedPoolTeams, qualifiedTeamIds, distributeQualifiers, suggestedByeFreeWildcards, byeFreeAssignmentsError, type QualificationRule } from './playoffs';
 import { effectiveRoundRule, evaluateSeries, roundRuleError, scorePairs } from './playoffFormats';
 import { addCompetitionDivision, changeStatus, correctPlayoffScore, createTournament, deleteTournament, demoMode, finalizePoolAndCreatePlayoffs, getTournament, listPublishedTournaments, listTournaments, submitPlayoffScore, submitScore, supabase, type PublishedTournament } from './repository';
-import { finalizedSeeds, firstOpenPoolRound, playoffScoreLock, poolScoreLock } from './roundProgression';
+import { bracketChampion, finalizedSeeds, firstOpenPoolRound, playoffScoreLock, poolScoreLock } from './roundProgression';
 import type { TeamFixture } from './teamProgress';
 import { TeamView } from './TeamView';
 import './style.css';
@@ -52,6 +52,7 @@ function App() {
   const previousUserId = useRef<string | null>(null);
   // Discard results from requests started under a previous authenticated user.
   const workspaceVersion = useRef(0);
+  const detailRevision = useRef(0);
   const owner = demoMode || !!(session?.user.id && bundle && session.user.id === bundle.tournament.owner_id);
 
   /**
@@ -160,16 +161,21 @@ function App() {
     if (!supabase || !authChecked || screen !== 'detail' || !activeId) return;
     const id = activeId;
     let cancelled = false;
+    let inFlight = false;
     const refresh = async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
       const version = workspaceVersion.current;
+      const revision = detailRevision.current;
       try {
         const next = await getTournament(id,activeDivisionId);
-        if (cancelled || workspaceVersion.current !== version) return;
+        if (cancelled || workspaceVersion.current !== version || revision !== detailRevision.current) return;
         setBundle(current => current?.tournament.id === id ? next : current);
       } catch {
         // A temporary network failure should not interrupt an active score form.
         // Explicit actions still surface errors through their normal UI paths.
+      } finally {
+        inFlight = false;
       }
     };
     const timer = window.setInterval(refresh, 15000);
@@ -186,7 +192,11 @@ function App() {
     const version = workspaceVersion.current;
     const [next, summaries] = await Promise.all([getTournament(id,activeDivisionId), listTournaments(session?.user.id ?? null)]);
     if (workspaceVersion.current !== version) return;
-    setBundle(next); setRecords(summaries);
+    // A slow poll or a save from a previously selected division must not
+    // replace the post-submit view and reset the player's selection.
+    detailRevision.current++;
+    setBundle(current => current?.tournament.id === id && current.selectedCompetitionDivisionId === next.selectedCompetitionDivisionId ? next : current);
+    setRecords(summaries);
   };
   const perform = async (fn: () => Promise<void>, success: string) => {
     setLoading(true); setError('');
@@ -1281,16 +1291,8 @@ function PlayoffPanel({ bundle, isOwner, busy, onFinalize, onEnter }: {
 
     {running && brackets.map(bracket => {
       const matches = (bundle.playoffMatches ?? []).filter(m=>m.bracket_id===bracket.id);
-      const maxRound = Math.max(0,...matches.map(m=>m.round_number));
-      const championMatch = matches.find(m=>m.round_number===maxRound);
-      const championScores = (bundle.playoffScores??[]).filter(s=>s.match_id===championMatch?.id);
-      const championWinsA=championScores.filter(s=>s.score_a>s.score_b).length;
-      const championWinsB=championScores.filter(s=>s.score_b>s.score_a).length;
-      const champion = bracket.format==='double'
-        ? (bracket.champion_team_id ? teamName(bracket.champion_team_id) : null)
-        : championMatch && championMatch.status==='completed' && championScores.length
-          ? teamName(championWinsA>championWinsB?championMatch.team_a_id:championMatch.team_b_id)
-          : null;
+      const championId = bracketChampion(bracket, matches, bundle.playoffScores ?? []);
+      const champion = championId ? teamName(championId) : null;
       return <div className="white-card playoff-review-card" key={bracket.id}>
         <div className="card-heading"><div><h2>{bracket.name} bracket</h2>
           <p className="section-desc">{bracket.format === 'single' ? 'Single elimination' : 'Double elimination'}</p></div>
