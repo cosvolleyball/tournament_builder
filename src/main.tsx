@@ -43,6 +43,19 @@ function App() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [offline, setOffline] = useState(() => !navigator.onLine);
+  useEffect(() => {
+    const syncConnection = () => setOffline(!navigator.onLine);
+    window.addEventListener('online', syncConnection);
+    window.addEventListener('offline', syncConnection);
+    window.addEventListener('pageshow', syncConnection);
+    syncConnection();
+    return () => {
+      window.removeEventListener('online', syncConnection);
+      window.removeEventListener('offline', syncConnection);
+      window.removeEventListener('pageshow', syncConnection);
+    };
+  }, []);
   const [loginOpen, setLoginOpen] = useState(false);
 
   // After an explicit logout, prevent history navigation from redisplaying the
@@ -355,12 +368,13 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <button className="icon-button mobile-menu" onClick={() => setMobileMenu(v => !v)} aria-label="Open menu"><Menu size={21}/></button>
-          <div className="breadcrumb"><span>Workspace</span><ChevronRight size={15}/><strong>{!authenticatedWorkspace && screen === 'home' ? 'Home' : screen === 'new' ? 'New tournament' : screen === 'addDivision' ? 'New division' : screen === 'detail' ? (bundle?.tournament.name ?? 'Tournament') : 'Overview'}</strong></div>
+          <div className="breadcrumb"><a className="cos-home" href="/" aria-label="Return to COS Volleyball"><ArrowLeft size={15} aria-hidden="true"/> COS Volleyball</a><ChevronRight size={15} aria-hidden="true"/><strong>{!authenticatedWorkspace && screen === 'home' ? 'Home' : screen === 'new' ? 'New tournament' : screen === 'addDivision' ? 'New division' : screen === 'detail' ? (bundle?.tournament.name ?? 'Tournament') : 'Overview'}</strong></div>
           <div className="topbar-actions">
             {demoMode ? <span className="mode-pill"><span className="online-dot"/> Demo workspace</span> : !session ? <button className="button button-outline small" onClick={signIn}>Organizer sign in</button>
               : <button className="account-button" onClick={handleSignOut} title="Sign out"><span className="avatar">{(session.user.email?.[0] ?? 'U').toUpperCase()}</span><span className="account-email">{session.user.email}</span><span className="signout-label">Sign out</span></button>}
           </div>
         </header>
+        {offline && <div className="connection-status" role="status">{demoMode ? 'You’re offline. This demo uses local data.' : 'You’re offline. Reconnect to see live scores or save changes.'}</div>}
         <div className="content">
           {error && <div className="error-alert" role="alert"><strong>Something needs attention</strong><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss error"><X size={16}/></button></div>}
           {!authChecked ? <div className="center-message">Checking your session…</div>

@@ -148,3 +148,9 @@ Before using a format at a live tournament, verify at least:
 - Add optional export/print support, organizer self-service accounts, public team registration, manual payment tracking and collaborator management later.
 
 **Contributing / changes:** Open a focused GitHub issue or propose a small pull request, run `npm run test` and `npm run build`, and verify existing public features remain intact. Do not commit secrets or personal participant contact details.
+
+## Home Screen app
+
+Tournament Builder can be opened from a Home Screen icon. Open the site's home page in a supported browser. On iPhone, the share menu offers **Add to Home Screen** and, on supported versions, **Open as Web App**. On Android, the browser menu may offer **Install app** or **Add to Home screen**. Each volleyball site has its own icon and launch page.
+
+Live data and submissions require a connection. An open page shows a notice when the device goes offline. There is no service worker, offline submission queue, or app-managed response cache.
