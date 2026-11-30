@@ -348,3 +348,25 @@
   outline: 3px solid #2161ac;
   outline-offset: -3px;
 }
+
+.breadcrumb .cos-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  flex-shrink: 0;
+  color: #255b9b;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.cos-home:hover, .cos-home:focus-visible { text-decoration: underline; }
+.connection-status {
+  background: #fff1d6;
+  color: #583500;
+  padding: .75rem 1rem;
+  text-align: center;
+  font-weight: 600;
+}
+@media (max-width: 420px) {
+  .breadcrumb > svg, .breadcrumb > strong { display: none; }
+}
