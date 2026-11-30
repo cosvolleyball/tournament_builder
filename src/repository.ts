@@ -21,7 +21,7 @@ export const supabase: SupabaseClient | null = supabaseUrl && supabaseKey
   ? createClient(supabaseUrl, supabaseKey, {
       global: {
         fetch: async (input, init) => {
-          if (!navigator.onLine) throw new TypeError('You’re offline. Reconnect and try again.');
+          if (navigator.onLine === false) throw new TypeError('You’re offline. Reconnect and try again.');
           return fetch(input, { ...init, cache: 'no-store' });
         },
       },
