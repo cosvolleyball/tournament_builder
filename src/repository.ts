@@ -19,7 +19,12 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
 export const supabase: SupabaseClient | null = supabaseUrl && supabaseKey
   ? createClient(supabaseUrl, supabaseKey, {
-      global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) },
+      global: {
+        fetch: async (input, init) => {
+          if (!navigator.onLine) throw new TypeError('You’re offline. Reconnect and try again.');
+          return fetch(input, { ...init, cache: 'no-store' });
+        },
+      },
       auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
     })
   : null;
