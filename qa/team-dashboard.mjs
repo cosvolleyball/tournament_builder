@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {webkit} from 'playwright';
 import { verifyControlCenter } from './control-center.mjs';
 
+const lifecycle = process.argv.includes('--lifecycle');
 const center = process.argv.includes('--control-center');
 const root = process.argv[2] || 'dist';
 const project = process.argv[3] || 'fixture';
@@ -19,7 +20,8 @@ async function scenario(width, role, phase, stale = false) {
   const pool = phase==='pool';
   const status = pool?'pool_play':'playoffs';
   const format = phase==='single'?'single':'double';
-  const division={id:'div',tournament_id:'tour',name:'Open',sort_order:0,status,pool_sets:1};
+  const division={id:'div',tournament_id:'tour',name:'Open',sort_order:0,status:lifecycle?'published':status,pool_sets:1};
+  const junior={...division,id:'junior',name:'Junior',sort_order:1,status:lifecycle?'completed':status};
   const teams=['Aspen','Bears','Canyon','Dunes'].map((name,seed)=>({id:name,seed:seed+1,name}));
   const targetFields=pool?{pool_id:'p2'}:{bracket_id:'silver',playoff_phase:phase==='single'?'upper':phase};
   const target=match('target',2,phase==='lower'?202:3,'Bears','Aspen',targetFields);
@@ -49,6 +51,17 @@ async function scenario(width, role, phase, stale = false) {
     const req=route.request(),url=new URL(req.url());
     if(url.hostname.endsWith('.supabase.co')){
       const table=url.pathname.split('/').pop();
+      if(req.method()==='PATCH' && lifecycle){
+        if (table === 'tournaments') {
+          assert.equal(url.searchParams.get('status'),'eq.published');
+          return route.fulfill({status:204});
+        }
+        assert.equal(table,'competition_divisions');
+        assert.equal(url.searchParams.get('id'),'eq.div');
+        assert.equal(url.searchParams.get('status'),'eq.published');
+        division.status=req.postDataJSON().status;
+        return route.fulfill({status:204});
+      }
       if(req.method()==='POST'){
         const body=req.postDataJSON();
         writes.push({table,body});
@@ -62,7 +75,7 @@ async function scenario(width, role, phase, stale = false) {
       const parent={id:'tour',name:'Cup',owner_id:'owner',sport:'Volleyball',status};
       const data={
         tournaments:url.searchParams.has('id')?parent:[],
-        competition_divisions:[division,{...division,id:'junior',name:'Junior',sort_order:1}],
+        competition_divisions:[division,junior],
         teams:otherDivision?[{id:'j',name:'Junior team',seed:1}]:teams,
         pools:otherDivision?[]:[{id:'p1',label:'Pool A'},{id:'p2',label:'Pool B'}],
         pool_teams:teams.map(t=>({pool_id:'p2',team_id:t.id})),
@@ -81,6 +94,35 @@ async function scenario(width, role, phase, stale = false) {
     if (center) {
       await verifyControlCenter({page, role, pool, matches, writes, width});
       assert.deepEqual(errors,[]);
+      return;
+    }
+    if (lifecycle) {
+      const finder=tab(page,'Find my team');
+      await finder.click();
+      await page.locator('#find-team').selectOption('Aspen');
+      assert(await page.getByRole('button',{name:'Enter score',exact:true}).isDisabled());
+      await tab(page,'Pool play & scores').click();
+      assert.equal(await page.locator('.match-row .score-action').count(),0);
+      await tab(page,'Playoffs').click();
+      assert.equal(await page.getByRole('button',{name:'Enter score',exact:true}).count(),0);
+      if (role === 'owner') {
+        await tab(page,'Control Center').click();
+        await page.locator('.center-division').filter({hasText:'Pool B'}).locator('summary').filter({hasText:'Outstanding matches'}).last().click();
+        assert.equal(await page.locator('.center-fixtures .score-action').count(),0);
+        await tab(page,'Overview').click();
+        await page.getByRole('button',{name:'Start pool play'}).click();
+      } else {
+        division.status='pool_play';
+        await page.clock.fastForward(16000);
+      }
+      await tab(page,'Pool play & scores').click();
+      await page.getByRole('button',{name:role==='owner'?'Enter score':'Submit score',exact:true}).first().waitFor();
+      await page.getByRole('button',{name:'Junior',exact:true}).click();
+      await tab(page,'Overview').waitFor();
+      assert.match(await page.locator('.title-overline').innerText(),/Completed/);
+      assert.equal(writes.length,0);
+      assert.deepEqual(errors,[]);
+      console.log('PASS independent phase locks and reopening for',role);
       return;
     }
     const finder=tab(page,'Find my team');
@@ -157,7 +199,9 @@ async function scenario(width, role, phase, stale = false) {
   } finally {await page.close();}
 }
 try {
-  if (center) {
+  if (lifecycle) {
+    for (const role of ['owner','public']) await scenario(390,role,'pool');
+  } else if (center) {
     for (const args of [[390,'public','pool'],[390,'visitor','pool'],[390,'owner','pool'],[1280,'owner','single']]) await scenario(...args);
   } else for (const args of [[390,'public','pool'],[390,'visitor','single'],[390,'public','lower'],
     [390,'owner','pool'],[1280,'owner','single'],[390,'public','grand'],[390,'public','reset'],[390,'public','pool',true],[390,'owner','single',true]]) await scenario(...args);

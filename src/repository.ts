@@ -11,7 +11,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { readAllPages } from './queryPages';
 import type {
-  TournamentBundle, Tournament, TournamentStatus, SetScore,
+  TournamentBundle, Tournament, SetScore,
   Team, Pool, PoolTeam, Match, Division, BracketAssignments, PlayoffMatch, PlayoffRoundRule, RoundRulesByBracket,
 } from './types';
 
@@ -355,7 +355,7 @@ export async function addCompetitionDivision(
 }
 
 /** Transition the tournament lifecycle. Alpha UI controls allowed transitions. */
-export async function changeStatus(id: string, status: TournamentStatus): Promise<void> {
+export async function changeStatus(id: string, status: 'published' | 'pool_play', divisionId?: string): Promise<void> {
   if (demoMode) {
     const data = demoBundles();
     const result = data.find(b => b.tournament.id === id);
@@ -364,10 +364,15 @@ export async function changeStatus(id: string, status: TournamentStatus): Promis
     return;
   }
   const db = requireDb();
-  const { error } = await db.from('tournaments').update({ status }).eq('id', id);
+  if (status === 'pool_play' && !divisionId) throw new Error('Select a division before starting pool play.');
+  const previous = status === 'published' ? 'draft' : 'published';
+  // The parent status controls visibility. Advance only from the expected
+  // status so a late click cannot reset an already active tournament.
+  const { error } = await db.from('tournaments').update({status}).eq('id',id).eq('status',previous);
   check(error);
-  const { error: divisionError } = await db.from('competition_divisions')
-    .update({status}).eq('tournament_id',id);
+  // Publish schedules together; start pool play only in the selected division.
+  const query = db.from('competition_divisions').update({status}).eq('tournament_id',id).eq('status',previous);
+  const { error: divisionError } = await (status === 'pool_play' ? query.eq('id',divisionId!) : query);
   check(divisionError);
 }
 

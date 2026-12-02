@@ -247,8 +247,11 @@ function App() {
     }, `Division “${created.competitionDivisionName}” added.`);
   };
   const handleStatus = async (status: 'published' | 'pool_play') => {
-    if (!bundle) return;
-    await perform(async () => { await changeStatus(bundle.tournament.id, status); await reload(bundle.tournament.id); },
+    if (!bundle || !owner) return;
+    await perform(async () => {
+      await changeStatus(bundle.tournament.id, status, bundle.selectedCompetitionDivisionId);
+      await reload(bundle.tournament.id);
+    },
       status === 'published' ? 'Tournament published.' : 'Pool play started.');
   };
   const handleScore = async (match: Match, pairs: Array<[number, number]>, source = bundle) => {
@@ -1465,7 +1468,7 @@ function PoolPanel({ pool, bundle, isOwner, teamName, onEdit }: {
   const standings = useMemo(() => standingsForPool(bundle,pool.id,scoresByMatch), [bundle,pool.id,scoresByMatch]);
   const matches = bundle.matches.filter(m => m.pool_id === pool.id);
   const status = bundle.tournament.status;
-  const ownerMayEdit = isOwner && ['published', 'pool_play'].includes(status);
+  const ownerMayEdit = isOwner && status === 'pool_play';
   // Players need no accounts. Once pool play starts they may submit the first
   // score for a scheduled match, but cannot overwrite an existing result.
   const publicMaySubmit = !isOwner && !demoMode && status === 'pool_play';
@@ -1481,7 +1484,7 @@ function PoolPanel({ pool, bundle, isOwner, teamName, onEdit }: {
       <div className="match-right">{scores.length?<div className="small-scores">{scores.map(s=><span key={s.set_number}>{s.score_a}–{s.score_b}</span>)}</div>:<span className="awaiting">—</span>}
         {permitted && !lock && <button className="score-action" onClick={()=>onEdit(m)}>{m.status==='completed'?'Edit score':isOwner?'Enter score':'Submit score'}<ChevronRight size={15}/></button>}
       </div></div>})}</div>
-      {!permitted && isOwner && <p className="table-caption">Publish the tournament and start pool play to enable score entry.</p>}
+      {!permitted && isOwner && (status === 'published' || status === 'draft') && <p className="table-caption">Start pool play in this division to enable score entry.</p>}
       {!isOwner && status === 'pool_play' && <p className="table-caption">Players can submit scores for unfinished matches without signing in. Once submitted, only the organizer can correct a result. Results refresh approximately every 15 seconds.</p>}
       {!isOwner && status === 'published' && <p className="table-caption">The organizer has not started pool play yet. Scores will open for everyone when play begins.</p>}
     </div></div>;
