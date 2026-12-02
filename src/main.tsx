@@ -16,10 +16,12 @@ import { addCompetitionDivision, changeStatus, correctPlayoffScore, createTourna
 import { bracketChampion, finalizedSeeds, firstOpenPoolRound, playoffScoreLock, poolScoreLock } from './roundProgression';
 import type { TeamFixture } from './teamProgress';
 import { TeamView } from './TeamView';
+import { ControlCenter } from './ControlCenter';
+import type { CenterTarget } from './controlCenter';
 import './style.css';
 
 type Screen = 'home' | 'new' | 'detail' | 'addDivision';
-type DetailTab = 'overview' | 'team' | 'pools' | 'playoffs';
+type DetailTab = 'center' | 'overview' | 'team' | 'pools' | 'playoffs';
 const sampleTeams = Array.from({ length: 16 }, (_, i) => `Team ${i + 1}`);
 const today = new Date().toISOString().slice(0, 10);
 const blankInput: NewTournamentInput = {
@@ -37,6 +39,7 @@ function App() {
   const [screen, setScreen] = useState<Screen>(new URLSearchParams(window.location.search).has('t') ? 'detail' : 'home');
   const [activeId, setActiveId] = useState(new URLSearchParams(window.location.search).get('t'));
   const [activeDivisionId, setActiveDivisionId] = useState(new URLSearchParams(window.location.search).get('d'));
+  const [detailTarget, setDetailTarget] = useState<CenterTarget | null>(null);
   const [records, setRecords] = useState<Tournament[]>([]);
   const [bundle, setBundle] = useState<TournamentBundle | null>(null);
   const [loading, setLoading] = useState(false);
@@ -75,6 +78,7 @@ function App() {
    * entry. The Back handler below guards older entries in this browser tab.
    */
   const clearPrivateWorkspace = () => {
+    setDetailTarget(null);
     workspaceVersion.current += 1;
     setRecords([]);
     setBundle(null);
@@ -146,6 +150,7 @@ function App() {
 
   useEffect(() => {
     const handler = () => {
+      setDetailTarget(null);
       if (signedOutHere.current && !demoMode) {
         // Browsers keep history entries; we can prevent them rendering private
         // content, but cannot erase the browser's entire Back history.
@@ -195,7 +200,8 @@ function App() {
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [authChecked, screen, activeId, activeDivisionId, userId]);
 
-  const navigate = (where: Screen, id: string | null = null, divisionId: string | null = null) => {
+  const navigate = (where: Screen, id: string | null = null, divisionId: string | null = null, target: CenterTarget | null = null) => {
+    setDetailTarget(target);
     if (where === 'new' && !demoMode && !session) { setToast('Sign in to create a tournament.'); return; }
     const url = id ? `?t=${encodeURIComponent(id)}${divisionId?`&d=${encodeURIComponent(divisionId)}`:''}` : window.location.pathname;
     window.history.pushState(null, '', url);
@@ -243,21 +249,22 @@ function App() {
     await perform(async () => { await changeStatus(bundle.tournament.id, status); await reload(bundle.tournament.id); },
       status === 'published' ? 'Tournament published.' : 'Pool play started.');
   };
-  const handleScore = async (match: Match, pairs: Array<[number, number]>) => {
-    if (!bundle) return;
-    const current = bundle.matches.find(m=>m.id===match.id);
+  const handleScore = async (match: Match, pairs: Array<[number, number]>, source = bundle) => {
+    if (!source || !bundle || source.tournament.id !== bundle.tournament.id || (source !== bundle && !owner))
+      throw new Error('Reopen this match from the current tournament.');
+    const current = source.matches.find(m=>m.id===match.id);
     if (!current || current.status !== match.status || current.team_a_id !== match.team_a_id || current.team_b_id !== match.team_b_id)
       throw new Error('This matchup changed. Close the form to see the current result.');
-    const lock = poolScoreLock(bundle.tournament.status, current, owner, firstOpenPoolRound(bundle.matches.filter(m=>m.pool_id===current.pool_id)));
+    const lock = poolScoreLock(source.tournament.status, current, owner, firstOpenPoolRound(source.matches.filter(m=>m.pool_id===current.pool_id)));
     if (lock) throw new Error(lock);
-    const rules = scoringForPool(bundle, match.pool_id);
-    const reason = scoreError(pairs, bundle.tournament.pool_sets, rules.targetPoints, rules.winByTwo, rules.pointCap);
+    const rules = scoringForPool(source, match.pool_id);
+    const reason = scoreError(pairs, source.tournament.pool_sets, rules.targetPoints, rules.winByTwo, rules.pointCap);
     if (reason) throw new Error(reason);
     const scores: SetScore[] = pairs.map(([score_a, score_b], i) => ({ match_id: match.id, set_number: i + 1, score_a, score_b }));
     setLoading(true);
     try {
-      await submitScore(bundle.tournament.id, match.id, scores, !owner);
-      await reload(bundle.tournament.id);
+      await submitScore(source.tournament.id, match.id, scores, !owner);
+      await reload(source.tournament.id);
       setToast(owner ? 'Score saved and standings updated.' : 'Score submitted. Only an organizer can correct it.');
     } finally { setLoading(false); }
   };
@@ -276,16 +283,17 @@ function App() {
    * New playoff scores are open to players without sign-in; corrections of
    * completed matches use a separate, owner-only RPC. Both refresh the bracket.
    */
-  const handlePlayoffScore = async (match: PlayoffMatch, scores: SetScore[]) => {
-    if (!bundle) return;
-    const current = bundle.playoffMatches?.find(m=>m.id===match.id);
+  const handlePlayoffScore = async (match: PlayoffMatch, scores: SetScore[], source = bundle) => {
+    if (!source || !bundle || source.tournament.id !== bundle.tournament.id || (source !== bundle && !owner))
+      throw new Error('Reopen this match from the current tournament.');
+    const current = source.playoffMatches?.find(m=>m.id===match.id);
     if (!current || current.status !== match.status || current.team_a_id !== match.team_a_id || current.team_b_id !== match.team_b_id)
       throw new Error('This matchup changed. Close the form to see the current bracket.');
     if (current.status !== 'completed') {
-      const lock = playoffScoreLock(bundle, current, owner);
+      const lock = playoffScoreLock(source, current, owner);
       if (lock) throw new Error(lock);
     }
-    const id = bundle.tournament.id;
+    const id = source.tournament.id;
     setLoading(true);
     try {
       if (match.status === 'completed') {
@@ -391,7 +399,7 @@ function App() {
             : loading && !bundle ? <div className="center-message">Loading tournament…</div>
             : bundle && activeId === bundle.tournament.id ? <TournamentPage key={`${bundle.tournament.id}:${bundle.selectedCompetitionDivisionId??''}`}
                 bundle={bundle} isOwner={owner} busy={loading} onBack={() => navigate('home')}
-                onSelectDivision={divisionId=>navigate('detail',bundle.tournament.id,divisionId)}
+                initialTarget={owner ? detailTarget : null} onSelectDivision={(divisionId,target)=>navigate('detail',bundle.tournament.id,divisionId,target)}
                 onAddDivision={()=>navigate('addDivision',bundle.tournament.id,bundle.selectedCompetitionDivisionId)} onStatus={handleStatus} onScore={handleScore} onDelete={handleDelete} onFinalize={handleFinalizePlayoffs} onPlayoffScore={handlePlayoffScore}/>
             : <div className="center-message">Tournament not found or not accessible. <button className="text-link" onClick={() => navigate('home')}>Back to dashboard</button></div>}
         </div>
@@ -691,17 +699,17 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
   </div>;
 }
 
-function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDelete, onFinalize, onPlayoffScore, onSelectDivision, onAddDivision }: {
+function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDelete, onFinalize, onPlayoffScore, onSelectDivision, onAddDivision, initialTarget }: {
   bundle: TournamentBundle; isOwner: boolean; busy: boolean; onBack: () => void;
-  onStatus: (next: 'published'|'pool_play') => Promise<void>; onScore: (match: Match, scores: Array<[number,number]>) => Promise<void>;
+  onStatus: (next: 'published'|'pool_play') => Promise<void>; onScore: (match: Match, scores: Array<[number,number]>, source?: TournamentBundle) => Promise<void>;
   onDelete: () => Promise<void>;
-  onSelectDivision: (divisionId:string)=>void; onAddDivision:()=>void;
+  initialTarget: CenterTarget | null; onSelectDivision: (divisionId:string, target?: CenterTarget)=>void; onAddDivision:()=>void;
   onFinalize: (assignments: BracketAssignments, rules: RoundRulesByBracket, noByes: boolean) => Promise<void>;
-  onPlayoffScore: (match: PlayoffMatch, scores: SetScore[]) => Promise<void>;
+  onPlayoffScore: (match: PlayoffMatch, scores: SetScore[], source?: TournamentBundle) => Promise<void>;
 }) {
-  const [tab, setTab] = useState<DetailTab>('overview');
+  const [tab, setTab] = useState<DetailTab>(initialTarget?.tab ?? 'overview');
   const [teamId,setTeamId] = useState('');
-  const [activePool, setActivePool] = useState(bundle.pools[0]?.id ?? '');
+  const [activePool, setActivePool] = useState(initialTarget?.poolId ?? bundle.pools[0]?.id ?? '');
   const [editingMatch, setEditingMatch] = useState<TeamFixture | null>(null);
   const [focusedMatch, setFocusedMatch] = useState<string | null>(null);
   const showMatch = (match: TeamFixture) => {
@@ -716,6 +724,34 @@ function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDe
     card?.scrollIntoView({block:'center', inline:'center'});
     setFocusedMatch(null);
   }, [tab, focusedMatch]);
+  const [bracketFocus, setBracketFocus] = useState(initialTarget?.bracketId);
+  useEffect(() => {
+    if (!bracketFocus || tab !== 'playoffs') return;
+    const element = document.getElementById('bracket-' + bracketFocus);
+    element?.focus({preventScroll:true});
+    element?.scrollIntoView({block:'start'});
+    setBracketFocus(undefined);
+  }, [tab, bracketFocus]);
+  const openFromCenter = (divisionId: string, target: CenterTarget) => {
+    if (divisionId !== bundle.selectedCompetitionDivisionId) {
+      onSelectDivision(divisionId, target);
+      return;
+    }
+    if (target.poolId) setActivePool(target.poolId);
+    setBracketFocus(target.bracketId);
+    setTab(target.tab);
+  };
+  const renderEditor = (source: TournamentBundle, match: TeamFixture, close: () => void) => {
+    const name = (id: string | null) => id ? source.teams.find(t => t.id === id)?.name ?? 'Unknown team' : 'TBD';
+    return 'pool_id' in match
+      ? <ScoreModal key={match.id} match={match} bundle={source} busy={busy} onClose={close} teamName={name}
+          onSave={async pairs => { await onScore(match, pairs, source); close(); }}/>
+      : <PlayoffScoreModal key={match.id} match={match} bundle={source} busy={busy} onClose={close} teamName={name}
+          onSave={async pairs => {
+            await onPlayoffScore(match, pairs.map(([score_a, score_b], i) => ({match_id:match.id, set_number:i+1, score_a, score_b})), source);
+            close();
+          }}/>;
+  };
   const [copied, setCopied] = useState(false);
   const t = bundle.tournament;
   const complete = bundle.matches.filter(m => m.status === 'completed').length;
@@ -750,13 +786,13 @@ function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDe
   const publicReady = t.status !== 'draft';
   const firstPool = bundle.pools.some(p => p.id === activePool) ? activePool : bundle.pools[0]?.id;
   return <div className="page-enter"><button className="back-button" onClick={onBack}><ArrowLeft size={16}/> All tournaments</button>
-    <div className="detail-heading"><div><div className="title-overline"><span className={`status-tag ${t.status === 'draft' ? 'muted' : 'live'}`}>{statusLabel(t.status)}</span><span className="overline-separator">•</span><span>{t.sport}</span></div>
-      <h1>{t.name}</h1><p><CalendarDays size={16}/>{t.starts_on ?? 'Date not set'} <span className="dot-sep">·</span> {bundle.teams.length} teams <span className="dot-sep">·</span> {bundle.pools.length} pools</p></div>
-      <div className="detail-actions">{isOwner && publicReady && <button className="button button-outline" onClick={async () => {await navigator.clipboard.writeText(shareUrl);setCopied(true);window.setTimeout(()=>setCopied(false),2000);}}>{copied ? <Check size={16}/> : <Copy size={16}/>} {copied ? 'Copied' : 'Copy public link'}</button>}
+    <div className="detail-heading"><div><div className="title-overline"><span className={`status-tag ${t.status === 'draft' ? 'muted' : 'live'}`}>{tab === 'center' ? 'Organizer' : statusLabel(t.status)}</span><span className="overline-separator">•</span><span>{t.sport}</span></div>
+      <h1>{t.name}</h1><p><CalendarDays size={16}/>{t.starts_on ?? 'Date not set'} {tab !== 'center' && <><span className="dot-sep">·</span> {bundle.teams.length} teams <span className="dot-sep">·</span> {bundle.pools.length} pools</>}</p></div>
+      {tab !== 'center' && <div className="detail-actions">{isOwner && publicReady && <button className="button button-outline" onClick={async () => {await navigator.clipboard.writeText(shareUrl);setCopied(true);window.setTimeout(()=>setCopied(false),2000);}}>{copied ? <Check size={16}/> : <Copy size={16}/>} {copied ? 'Copied' : 'Copy public link'}</button>}
         {isOwner && t.status === 'draft' && <button className="button button-primary" disabled={busy} onClick={() => onStatus('published')}><ExternalLink size={16}/> Publish tournament</button>}
         {isOwner && t.status === 'published' && <button className="button button-primary" disabled={busy} onClick={() => onStatus('pool_play')}><Flag size={16}/> Start pool play</button>}
-      </div></div>
-    <section className="division-toolbar white-card" aria-label="Competition divisions">
+      </div>}</div>
+    {tab !== 'center' && <section className="division-toolbar white-card" aria-label="Competition divisions">
       <div className="division-toolbar-heading"><strong>Competition divisions</strong>
         <span>Custom divisions have independent pools, scores, standings and playoffs.</span></div>
       <div className="division-tabs">
@@ -766,10 +802,12 @@ function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDe
           onClick={()=>onSelectDivision(d.id)}>{d.name}</button>)}
         {isOwner && t.status==='draft' && !demoMode && <button type="button" className="division-add" onClick={onAddDivision}><Plus size={16}/> Add division</button>}
       </div>
-    </section>
+    </section>}
     {demoMode && <div className="demo-banner"><LockKeyhole size={17}/><span>Demo mode: your tournament is saved in this browser only. Public links and multi-device access require a connected Supabase project.</span></div>}
-    <div className="detail-metrics"><Metric icon={<UsersRound size={20}/>} label="Teams" value={String(bundle.teams.length)} hint="Registered"/><Metric icon={<ListChecks size={20}/>} label="Pool matchups" value={String(scheduled)} hint={`${scheduled*t.pool_sets} scheduled sets`}/><Metric icon={<CheckCircle2 size={20}/>} label="Results entered" value={`${complete}/${scheduled}`} hint={`${scheduled ? Math.round(100*complete/scheduled) : 0}% completed`}/></div>
-    <div className="tabs" role="tablist" aria-label="Tournament sections">{([['overview','Overview'],['team','Find my team'],['pools','Pool play & scores'],['playoffs','Playoffs']] as const).map(([key,label]) => <button key={key} role="tab" aria-selected={tab===key} className={tab===key?'active':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
+    {tab !== 'center' && <div className="detail-metrics"><Metric icon={<UsersRound size={20}/>} label="Teams" value={String(bundle.teams.length)} hint="Registered"/><Metric icon={<ListChecks size={20}/>} label="Pool matchups" value={String(scheduled)} hint={`${scheduled*t.pool_sets} scheduled sets`}/><Metric icon={<CheckCircle2 size={20}/>} label="Results entered" value={`${complete}/${scheduled}`} hint={`${scheduled ? Math.round(100*complete/scheduled) : 0}% completed`}/></div>}
+    <div className="tabs" role="tablist" aria-label="Tournament sections">{([['overview','Overview'],['team','Find my team'],['pools','Pool play & scores'],['playoffs','Playoffs']] as const).map(([key,label]) => <button key={key} role="tab" aria-selected={tab===key} className={tab===key?'active':''} onClick={()=>setTab(key)}>{label}</button>)}
+      {isOwner && !demoMode && <button role="tab" aria-selected={tab==='center'} className={tab==='center'?'active':''} onClick={()=>setTab('center')}>Control Center</button>}</div>
+    {tab === 'center' && isOwner && !demoMode && <ControlCenter active={bundle} busy={busy} onOpen={openFromCenter} renderEditor={renderEditor}/>}
     {tab === 'team' && <TeamView bundle={bundle} teamId={teamId} onSelect={setTeamId}
       isOwner={isOwner} busy={busy} onScore={setEditingMatch} onView={showMatch}/>}
     {tab === 'overview' && <div className="overview-layout"><div className="white-card"><div className="card-heading"><h2>Competition structure</h2><span className="subtle-tag">{structureStatus}</span></div><p className="section-desc">{structureDescription}</p>
@@ -802,15 +840,7 @@ function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDe
       <span>Remove this tournament and all its results permanently.</span>
       <button type="button" className="danger-text" disabled={busy} onClick={onDelete}>Permanently delete tournament</button>
     </div>}
-    {editingMatch && ('pool_id' in editingMatch ? <ScoreModal key={editingMatch.id} match={editingMatch} bundle={bundle} busy={busy} onClose={()=>setEditingMatch(null)} teamName={teamName}
-      onSave={async pairs=>{await onScore(editingMatch,pairs);setEditingMatch(null);}}/> : <PlayoffScoreModal key={editingMatch.id} match={editingMatch} bundle={bundle}
-      teamName={id=>id ? teamName(id) : 'TBD'} busy={busy} onClose={()=>setEditingMatch(null)}
-      onSave={async pairs=>{
-        await onPlayoffScore(editingMatch,pairs.map(([score_a, score_b], i)=>({
-          match_id: editingMatch.id, set_number: i+1, score_a, score_b,
-        })));
-        setEditingMatch(null);
-      }}/>)}
+    {editingMatch && renderEditor(bundle, editingMatch, () => setEditingMatch(null))}
   </div>;
 }
 
@@ -1201,7 +1231,7 @@ function PlayoffPanel({ bundle, isOwner, busy, onFinalize, onEnter }: {
       const ids = assignments[bracket.id] ?? [];
       const preview = ids.length >= 2
         ? previewSingleElimination(ids) : [];
-      return <div className="white-card playoff-review-card" key={bracket.id}>
+      return <div className="white-card playoff-review-card" key={bracket.id} id={'bracket-'+bracket.id} tabIndex={-1}>
         <div className="card-heading"><div><h2>{bracket.name} bracket</h2>
           <p className="section-desc">{bracket.format === 'single' ? 'Single elimination' : 'Double elimination · 2–64 teams'}</p></div>
           <span className="subtle-tag">{ids.length} teams</span></div>
@@ -1307,7 +1337,7 @@ function PlayoffPanel({ bundle, isOwner, busy, onFinalize, onEnter }: {
       const matches = (bundle.playoffMatches ?? []).filter(m=>m.bracket_id===bracket.id);
       const championId = bracketChampion(bracket, matches, bundle.playoffScores ?? []);
       const champion = championId ? teamName(championId) : null;
-      return <div className="white-card playoff-review-card" key={bracket.id}>
+      return <div className="white-card playoff-review-card" key={bracket.id} id={'bracket-'+bracket.id} tabIndex={-1}>
         <div className="card-heading"><div><h2>{bracket.name} bracket</h2>
           <p className="section-desc">{bracket.format === 'single' ? 'Single elimination' : 'Double elimination'}</p></div>
           <span className="subtle-tag">{champion ? `Champion: ${champion}` : bracket.status ?? 'Active'}</span></div>

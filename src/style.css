@@ -370,3 +370,23 @@
 @media (max-width: 420px) {
   .breadcrumb > svg, .breadcrumb > strong { display: none; }
 }
+
+.control-center { display: grid; gap: 1rem; }
+.center-overview dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; }
+.center-overview dt, .center-fixtures small { color: #516078; font-size: .86rem; }
+.center-overview dd { margin: .15rem 0 0; font-size: 1.55rem; font-weight: 750; }
+.center-overview p, .center-division section > p { margin: .4rem 0; color: #495971; }
+.center-divisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; gap: 1rem; }
+.center-division { min-width: 0; overflow-wrap: anywhere; }
+.center-division h3, .center-group h4 { margin: 0; }
+.center-division section { border-top: 1px solid #dbe2ec; margin-top: 1rem; padding-top: .9rem; }
+.center-group, .center-fixtures li { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .4rem .75rem; }
+.center-fixtures summary { cursor: pointer; padding: .55rem 0; font-weight: 650; }
+.center-fixtures ul { list-style: none; margin: 0; padding: 0; }
+.center-fixtures li { padding: .65rem 0; border-top: 1px solid #e7ecf2; }
+.center-fixtures small, .center-fixtures strong { display: block; }
+.center-division .text-link { min-height: 2rem; }
+@media(max-width: 600px) {
+  .center-overview dl { grid-template-columns: repeat(2, 1fr); }
+  .control-center .card-heading { flex-wrap: wrap; }
+}
