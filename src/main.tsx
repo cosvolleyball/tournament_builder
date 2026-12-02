@@ -249,7 +249,7 @@ function App() {
   const handleStatus = async (status: 'published' | 'pool_play') => {
     if (!bundle || !owner) return;
     await perform(async () => {
-      await changeStatus(bundle.tournament.id, status, bundle.selectedCompetitionDivisionId);
+      await changeStatus(bundle.tournament.id, status);
       await reload(bundle.tournament.id);
     },
       status === 'published' ? 'Tournament published.' : 'Pool play started.');
@@ -799,13 +799,14 @@ function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDe
           : 'Your round-robin schedule is ready for competition.';
   const shareUrl = `${window.location.origin}${window.location.pathname}?t=${encodeURIComponent(t.id)}${bundle.selectedCompetitionDivisionId?`&d=${encodeURIComponent(bundle.selectedCompetitionDivisionId)}`:''}`;
   const publicReady = t.status !== 'draft';
+  const canStartPoolPlay = isOwner && (bundle.competitionDivisions?.some(d => d.status === 'published') ?? t.status === 'published');
   const firstPool = bundle.pools.some(p => p.id === activePool) ? activePool : bundle.pools[0]?.id;
   return <div className="page-enter"><button className="back-button" onClick={onBack}><ArrowLeft size={16}/> All tournaments</button>
     <div className="detail-heading"><div><div className="title-overline"><span className={`status-tag ${t.status === 'draft' ? 'muted' : 'live'}`}>{tab === 'center' ? 'Organizer' : statusLabel(t.status)}</span><span className="overline-separator">•</span><span>{t.sport}</span></div>
       <h1>{t.name}</h1><p><CalendarDays size={16}/>{t.starts_on ?? 'Date not set'} {tab !== 'center' && <><span className="dot-sep">·</span> {bundle.teams.length} teams <span className="dot-sep">·</span> {bundle.pools.length} pools</>}</p></div>
-      {tab !== 'center' && <div className="detail-actions">{isOwner && publicReady && <button className="button button-outline" onClick={async () => {await navigator.clipboard.writeText(shareUrl);setCopied(true);window.setTimeout(()=>setCopied(false),2000);}}>{copied ? <Check size={16}/> : <Copy size={16}/>} {copied ? 'Copied' : 'Copy public link'}</button>}
-        {isOwner && t.status === 'draft' && <button className="button button-primary" disabled={busy} onClick={() => onStatus('published')}><ExternalLink size={16}/> Publish tournament</button>}
-        {isOwner && t.status === 'published' && <button className="button button-primary" disabled={busy} onClick={() => onStatus('pool_play')}><Flag size={16}/> Start pool play</button>}
+      {(tab !== 'center' || canStartPoolPlay) && <div className="detail-actions">{tab !== 'center' && isOwner && publicReady && <button className="button button-outline" onClick={async () => {await navigator.clipboard.writeText(shareUrl);setCopied(true);window.setTimeout(()=>setCopied(false),2000);}}>{copied ? <Check size={16}/> : <Copy size={16}/>} {copied ? 'Copied' : 'Copy public link'}</button>}
+        {tab !== 'center' && isOwner && t.status === 'draft' && <button className="button button-primary" disabled={busy} onClick={() => onStatus('published')}><ExternalLink size={16}/> Publish tournament</button>}
+        {canStartPoolPlay && <button className="button button-primary" disabled={busy} onClick={() => onStatus('pool_play')}><Flag size={16}/> Start pool play</button>}
       </div>}</div>
     {tab !== 'center' && <section className="division-toolbar white-card" aria-label="Competition divisions">
       <div className="division-toolbar-heading"><strong>Competition divisions</strong>
@@ -1484,7 +1485,7 @@ function PoolPanel({ pool, bundle, isOwner, teamName, onEdit }: {
       <div className="match-right">{scores.length?<div className="small-scores">{scores.map(s=><span key={s.set_number}>{s.score_a}–{s.score_b}</span>)}</div>:<span className="awaiting">—</span>}
         {permitted && !lock && <button className="score-action" onClick={()=>onEdit(m)}>{m.status==='completed'?'Edit score':isOwner?'Enter score':'Submit score'}<ChevronRight size={15}/></button>}
       </div></div>})}</div>
-      {!permitted && isOwner && (status === 'published' || status === 'draft') && <p className="table-caption">Start pool play in this division to enable score entry.</p>}
+      {!permitted && isOwner && (status === 'published' || status === 'draft') && <p className="table-caption">Start tournament pool play to enable score entry in published divisions.</p>}
       {!isOwner && status === 'pool_play' && <p className="table-caption">Players can submit scores for unfinished matches without signing in. Once submitted, only the organizer can correct a result. Results refresh approximately every 15 seconds.</p>}
       {!isOwner && status === 'published' && <p className="table-caption">The organizer has not started pool play yet. Scores will open for everyone when play begins.</p>}
     </div></div>;

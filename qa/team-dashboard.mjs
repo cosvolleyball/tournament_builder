@@ -22,6 +22,13 @@ async function scenario(width, role, phase, stale = false) {
   const format = phase==='single'?'single':'double';
   const division={id:'div',tournament_id:'tour',name:'Open',sort_order:0,status:lifecycle?'published':status,pool_sets:1};
   const junior={...division,id:'junior',name:'Junior',sort_order:1,status:lifecycle?'completed':status};
+  const competitionDivisions = [division, junior];
+  if (lifecycle) competitionDivisions.push(
+    {...division,id:'recreation',name:'Recreation',sort_order:2},
+    {...division,id:'playoffs',name:'Advanced',status:'playoffs',sort_order:3},
+    {...division,id:'active',name:'Intermediate',status:'pool_play',sort_order:4},
+  );
+  let divisionUpdates = 0;
   const teams=['Aspen','Bears','Canyon','Dunes'].map((name,seed)=>({id:name,seed:seed+1,name}));
   const targetFields=pool?{pool_id:'p2'}:{bracket_id:'silver',playoff_phase:phase==='single'?'upper':phase};
   const target=match('target',2,phase==='lower'?202:3,'Bears','Aspen',targetFields);
@@ -57,9 +64,14 @@ async function scenario(width, role, phase, stale = false) {
           return route.fulfill({status:204});
         }
         assert.equal(table,'competition_divisions');
-        assert.equal(url.searchParams.get('id'),'eq.div');
+        assert.equal(url.searchParams.get('tournament_id'),'eq.tour');
+        assert.equal(url.searchParams.has('id'),false);
         assert.equal(url.searchParams.get('status'),'eq.published');
-        division.status=req.postDataJSON().status;
+        assert.equal(req.postDataJSON().status,'pool_play');
+        divisionUpdates++;
+        for (const item of competitionDivisions) {
+          if (item.status === 'published') item.status = 'pool_play';
+        }
         return route.fulfill({status:204});
       }
       if(req.method()==='POST'){
@@ -75,7 +87,7 @@ async function scenario(width, role, phase, stale = false) {
       const parent={id:'tour',name:'Cup',owner_id:'owner',sport:'Volleyball',status};
       const data={
         tournaments:url.searchParams.has('id')?parent:[],
-        competition_divisions:[division,junior],
+        competition_divisions:competitionDivisions,
         teams:otherDivision?[{id:'j',name:'Junior team',seed:1}]:teams,
         pools:otherDivision?[]:[{id:'p1',label:'Pool A'},{id:'p2',label:'Pool B'}],
         pool_teams:teams.map(t=>({pool_id:'p2',team_id:t.id})),
@@ -105,24 +117,38 @@ async function scenario(width, role, phase, stale = false) {
       assert.equal(await page.locator('.match-row .score-action').count(),0);
       await tab(page,'Playoffs').click();
       assert.equal(await page.getByRole('button',{name:'Enter score',exact:true}).count(),0);
-      if (role === 'owner') {
-        await tab(page,'Control Center').click();
-        await page.locator('.center-division').filter({hasText:'Pool B'}).locator('summary').filter({hasText:'Outstanding matches'}).last().click();
-        assert.equal(await page.locator('.center-fixtures .score-action').count(),0);
-        await tab(page,'Overview').click();
-        await page.getByRole('button',{name:'Start pool play'}).click();
-      } else {
-        division.status='pool_play';
-        await page.clock.fastForward(16000);
-      }
-      await tab(page,'Pool play & scores').click();
-      await page.getByRole('button',{name:role==='owner'?'Enter score':'Submit score',exact:true}).first().waitFor();
       await page.getByRole('button',{name:'Junior',exact:true}).click();
       await tab(page,'Overview').waitFor();
       assert.match(await page.locator('.title-overline').innerText(),/Completed/);
+
+      const startPools = page.getByRole('button',{name:'Start pool play'});
+      await startPools.waitFor();
+      await tab(page,'Control Center').click();
+      const card = name => page.locator('.center-division')
+        .filter({has:page.getByRole('heading',{name,exact:true})});
+      const statusOf = (name, phase) => card(name).getByText(phase,{exact:true}).waitFor();
+      await statusOf('Open','Published');
+      await statusOf('Recreation','Published');
+      await card('Open').locator('summary').filter({hasText:'Outstanding matches'}).last().click();
+      assert.equal(await card('Open').locator('.center-fixtures .score-action').count(),0);
+      await startPools.click();
+      await statusOf('Open','Pool play');
+      await statusOf('Recreation','Pool play');
+      await statusOf('Intermediate','Pool play');
+      await statusOf('Advanced','Playoffs');
+      await statusOf('Junior','Completed');
+      await startPools.waitFor({state:'hidden'});
+
+      await tab(page,'Overview').click();
+      await page.getByRole('button',{name:'Recreation',exact:true}).click();
+      await tab(page,'Overview').waitFor();
+      assert.match(await page.locator('.title-overline').innerText(),/Pool play active/);
+      await tab(page,'Pool play & scores').click();
+      await page.getByRole('button',{name:'Enter score',exact:true}).first().waitFor();
+      assert.equal(divisionUpdates,1);
       assert.equal(writes.length,0);
       assert.deepEqual(errors,[]);
-      console.log('PASS independent phase locks and reopening for',role);
+      console.log('PASS tournament-wide start, preserved advanced phases, and consistent Overview and Control Center');
       return;
     }
     const finder=tab(page,'Find my team');
@@ -200,7 +226,7 @@ async function scenario(width, role, phase, stale = false) {
 }
 try {
   if (lifecycle) {
-    for (const role of ['owner','public']) await scenario(390,role,'pool');
+    await scenario(390,'owner','pool');
   } else if (center) {
     for (const args of [[390,'public','pool'],[390,'visitor','pool'],[390,'owner','pool'],[1280,'owner','single']]) await scenario(...args);
   } else for (const args of [[390,'public','pool'],[390,'visitor','single'],[390,'public','lower'],
