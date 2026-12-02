@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { finalizedSeeds, firstOpenPoolRound, playoffRoundLock } from './roundProgression';
-import type { Match, PlayoffMatch } from './types';
+import { finalizedSeeds, firstOpenPoolRound, playoffRoundLock, playoffScoreLock, poolScoreLock } from './roundProgression';
+import type { Match, PlayoffMatch, TournamentBundle } from './types';
 
 function fixture(phase: PlayoffMatch['playoff_phase'], round: number, sequence: number,
   overrides: Partial<PlayoffMatch> = {}): PlayoffMatch {
@@ -10,6 +10,25 @@ function fixture(phase: PlayoffMatch['playoff_phase'], round: number, sequence: 
 }
 
 describe('public score progression', () => {
+  it('enforces division and bracket phases for both public and owner entry', () => {
+    const poolMatch = {status:'scheduled', round_number:2} as Match;
+    const match = fixture('upper',2,2);
+    const bundle = {tournament:{status:'pool_play'}, divisions:[{id:'gold',status:'draft'}],
+      playoffMatches:[fixture('upper',1,1),match]} as TournamentBundle;
+    for (const owner of [false,true]) {
+      for (const status of ['draft','published'] as const) {
+        expect(poolScoreLock(status,poolMatch,owner,1)).toMatch(/start pool play/);
+      }
+      expect(playoffScoreLock(bundle,match,owner)).toMatch(/closed/);
+    }
+    expect(poolScoreLock('pool_play',poolMatch,true,1)).toBeNull();
+    expect(poolScoreLock('pool_play',poolMatch,false,1)).toMatch(/round 1/);
+    bundle.tournament.status='playoffs';
+    expect(playoffScoreLock(bundle,match,true)).toMatch(/not open/);
+    bundle.divisions[0].status='active';
+    expect(playoffScoreLock(bundle,match,true)).toBeNull();
+    expect(playoffScoreLock(bundle,match,false)).toMatch(/round 1/);
+  });
   it('finds the earliest outstanding pool round regardless of fixture order', () => {
     const rounds = [3, 2, 1, 2].map((round_number, i) => ({
       round_number, status: i === 2 ? 'completed' : 'scheduled',

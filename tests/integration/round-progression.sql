@@ -43,6 +43,19 @@ BEGIN
   INSERT INTO public.matches(id,tournament_id,division_id,pool_id,team_a_id,team_b_id,round_number,sequence)
     VALUES(early,t,d,pool_a,a,b,1,1),(late,t,d,pool_a,a,b,3,2),(independent,t,d,pool_b,a,b,2,1);
 
+  -- The parent can be active because another division has started.
+  UPDATE public.competition_divisions SET status='published' WHERE id=d;
+  FOREACH acting IN ARRAY ARRAY[NULL::uuid,organizer] LOOP
+    IF acting IS NULL THEN EXECUTE 'SET LOCAL ROLE anon'; ELSE EXECUTE 'SET LOCAL ROLE authenticated'; END IF;
+    PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',acting)::text,true);
+    PERFORM pg_temp.probe(format(pool_call,early,split),'Pool play for this division is not open');
+    IF acting = organizer THEN
+      PERFORM pg_temp.probe(format('select public.submit_pool_result(%L,%L)',early,split),'Pool scores are locked');
+    END IF;
+    EXECUTE 'RESET ROLE';
+  END LOOP;
+  UPDATE public.competition_divisions SET status='pool_play' WHERE id=d;
+
   FOREACH acting IN ARRAY ARRAY[NULL::uuid,visitor,organizer] LOOP
     IF acting IS NULL THEN EXECUTE 'SET LOCAL ROLE anon'; ELSE EXECUTE 'SET LOCAL ROLE authenticated'; END IF;
     PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',acting)::text,true);
@@ -69,6 +82,15 @@ BEGIN
       (lower_one,double_id,'lower',1,101),(lower_two,double_id,'lower',1,201),
       (grand,double_id,'grand',3,1),(reset_match,double_id,'reset',4,1)
     ) AS x(id,bracket,phase,round,seq);
+  UPDATE public.competition_divisions SET status='pool_play' WHERE id=d;
+  FOREACH acting IN ARRAY ARRAY[NULL::uuid,organizer] LOOP
+    IF acting IS NULL THEN EXECUTE 'SET LOCAL ROLE anon'; ELSE EXECUTE 'SET LOCAL ROLE authenticated'; END IF;
+    PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',acting)::text,true);
+    PERFORM pg_temp.probe(format(series_call,single_early,score),'Playoff score entry is closed');
+    EXECUTE 'RESET ROLE';
+  END LOOP;
+  UPDATE public.competition_divisions SET status='playoffs' WHERE id=d;
+
   -- Test the public series and legacy single-set entry points. Double probes
   -- that would advance use real brackets in live-rollback.sql.
   FOREACH acting IN ARRAY ARRAY[NULL::uuid,visitor,organizer] LOOP

@@ -40,7 +40,7 @@ export function finalizedSeeds(matches: PlayoffMatch[]) {
 
 /** PoolPanel calculates openRound once for the entire schedule. */
 export function poolScoreLock(status: TournamentStatus, match: Match, owner: boolean, openRound: number): string | null {
-  if (status !== 'pool_play' && !(owner && status === 'published')) {
+  if (status !== 'pool_play') {
     return status === 'draft' || status === 'published' ? 'Waiting for the organizer to start pool play' : 'Pool score entry is closed';
   }
   if (match.status === 'completed') return owner ? null : 'This result has already been submitted';
@@ -54,7 +54,7 @@ export function playoffScoreLock(bundle: TournamentBundle, match: PlayoffMatch, 
   if (match.status !== 'scheduled') return 'This match is already decided';
   if (bundle.tournament.status !== 'playoffs') return 'Playoff score entry is closed';
   const bracket = bundle.divisions.find(b => b.id === match.bracket_id);
-  if (!bracket || (bracket.status && bracket.status !== 'active')) return 'This bracket is not open for scores';
+  if (bracket?.status !== 'active') return 'This bracket is not open for scores';
   if (!match.team_a_id || !match.team_b_id) return 'Waiting for the next opponent to be determined';
   if (match.playoff_phase === 'reset') {
     const grand = bundle.playoffMatches?.find(m => m.bracket_id === bracket.id && m.playoff_phase === 'grand');
