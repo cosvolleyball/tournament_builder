@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {webkit} from 'playwright';
+import { verifyControlCenter } from './control-center.mjs';
 
+const center = process.argv.includes('--control-center');
 const root = process.argv[2] || 'dist';
 const project = process.argv[3] || 'fixture';
 const browser = await webkit.launch();
@@ -75,7 +77,12 @@ async function scenario(width, role, phase, stale = false) {
       body:await readFile(root+'/'+file)});
   });
   try {
-    await page.goto('https://qa.local/tournament_builder/?t=tour&d=div');
+    await page.goto('https://qa.local/tournament_builder/?t=tour&d=' + (center ? 'junior' : 'div'));
+    if (center) {
+      await verifyControlCenter({page, role, pool, matches, writes, width});
+      assert.deepEqual(errors,[]);
+      return;
+    }
     const finder=tab(page,'Find my team');
     await finder.click();
     await page.locator('#find-team').selectOption('Aspen');
@@ -150,6 +157,8 @@ async function scenario(width, role, phase, stale = false) {
   } finally {await page.close();}
 }
 try {
-  for (const args of [[390,'public','pool'],[390,'visitor','single'],[390,'public','lower'],
+  if (center) {
+    for (const args of [[390,'public','pool'],[390,'visitor','pool'],[390,'owner','pool'],[1280,'owner','single']]) await scenario(...args);
+  } else for (const args of [[390,'public','pool'],[390,'visitor','single'],[390,'public','lower'],
     [390,'owner','pool'],[1280,'owner','single'],[390,'public','grand'],[390,'public','reset'],[390,'public','pool',true],[390,'owner','single',true]]) await scenario(...args);
 } finally {await browser.close();}
