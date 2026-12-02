@@ -42,7 +42,8 @@ function App() {
   const [detailTarget, setDetailTarget] = useState<CenterTarget | null>(null);
   const [records, setRecords] = useState<Tournament[]>([]);
   const [bundle, setBundle] = useState<TournamentBundle | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -89,7 +90,8 @@ function App() {
     setMobileMenu(false);
     setError('');
     setToast('');
-    setLoading(false);
+    setLoadingDetail(false);
+    setBusy(false);
     window.history.replaceState(null, '', window.location.pathname + window.location.hash);
   };
 
@@ -136,15 +138,15 @@ function App() {
   useEffect(() => {
     // Clear old details immediately when a new detail load begins. Ignore
     // responses from a previous login, tournament, or unmounted effect.
-    if (!activeId || screen !== 'detail' || !authChecked) return;
+    if (!activeId || screen !== 'detail' || !authChecked) { setLoadingDetail(false); return; }
     let cancelled = false;
     setBundle(null);
-    setLoading(true);
+    setLoadingDetail(true);
     setError('');
     getTournament(activeId,activeDivisionId)
       .then(next => { if (!cancelled) setBundle(next); })
       .catch(e => { if (!cancelled) setError(String(e.message ?? e)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .finally(() => { if (!cancelled) setLoadingDetail(false); });
     return () => { cancelled = true; };
   }, [activeId, activeDivisionId, screen, authChecked, userId]);
 
@@ -218,10 +220,10 @@ function App() {
     setRecords(summaries);
   };
   const perform = async (fn: () => Promise<void>, success: string) => {
-    setLoading(true); setError('');
+    setBusy(true); setError('');
     try { await fn(); setToast(success); }
     catch (e) { setError(String(e instanceof Error ? e.message : e)); }
-    finally { setLoading(false); }
+    finally { setBusy(false); }
   };
   const handleCreate = async (input: NewTournamentInput) => {
     const created = createBundle(input);
@@ -261,12 +263,12 @@ function App() {
     const reason = scoreError(pairs, source.tournament.pool_sets, rules.targetPoints, rules.winByTwo, rules.pointCap);
     if (reason) throw new Error(reason);
     const scores: SetScore[] = pairs.map(([score_a, score_b], i) => ({ match_id: match.id, set_number: i + 1, score_a, score_b }));
-    setLoading(true);
+    setBusy(true);
     try {
       await submitScore(source.tournament.id, match.id, scores, !owner);
       await reload(source.tournament.id);
       setToast(owner ? 'Score saved and standings updated.' : 'Score submitted. Only an organizer can correct it.');
-    } finally { setLoading(false); }
+    } finally { setBusy(false); }
   };
   // The alpha build uses the pre-created Supabase email/password account.
   // Public signups are disabled at the Supabase project level.
@@ -294,7 +296,7 @@ function App() {
       if (lock) throw new Error(lock);
     }
     const id = source.tournament.id;
-    setLoading(true);
+    setBusy(true);
     try {
       if (match.status === 'completed') {
         if (!owner) throw new Error('Only an organizer can correct completed playoff scores.');
@@ -306,7 +308,7 @@ function App() {
       setToast(match.status === 'completed'
         ? 'Playoff result corrected. Advancing team updated if needed.'
         : 'Playoff result recorded. Winner advanced automatically.');
-    } finally { setLoading(false); }
+    } finally { setBusy(false); }
   };
   const signIn = () => setLoginOpen(true);
   const submitLogin = async (email: string, password: string) => {
@@ -390,15 +392,15 @@ function App() {
                 ? <Dashboard records={visibleRecords} onNew={() => navigate('new')} onOpen={id => navigate('detail', id)} isSignedIn signIn={signIn}/>
                 : <PublicHome onSignIn={signIn}/>)
             : screen === 'new' && !authenticatedWorkspace ? <PublicHome onSignIn={signIn}/>
-            : screen === 'new' ? <NewWizard onBack={() => navigate('home')} onCreate={handleCreate} busy={loading}/>
+            : screen === 'new' ? <NewWizard onBack={() => navigate('home')} onCreate={handleCreate}/>
             : screen === 'addDivision' && bundle && owner && bundle.tournament.status==='draft'
                 ? <NewWizard key={bundle.tournament.id} existingTournament={bundle.tournament}
                     onBack={()=>navigate('detail',bundle.tournament.id,bundle.selectedCompetitionDivisionId)}
-                    onCreate={handleAddDivision} busy={loading}/>
+                    onCreate={handleAddDivision}/>
                 : screen === 'addDivision' ? <div className="center-message">New divisions can only be added before publishing.</div>
-            : loading && !bundle ? <div className="center-message">Loading tournament…</div>
+            : loadingDetail && !bundle ? <div className="center-message">Loading tournament…</div>
             : bundle && activeId === bundle.tournament.id ? <TournamentPage key={`${bundle.tournament.id}:${bundle.selectedCompetitionDivisionId??''}`}
-                bundle={bundle} isOwner={owner} busy={loading} onBack={() => navigate('home')}
+                bundle={bundle} isOwner={owner} busy={busy} onBack={() => navigate('home')}
                 initialTarget={owner ? detailTarget : null} onSelectDivision={(divisionId,target)=>navigate('detail',bundle.tournament.id,divisionId,target)}
                 onAddDivision={()=>navigate('addDivision',bundle.tournament.id,bundle.selectedCompetitionDivisionId)} onStatus={handleStatus} onScore={handleScore} onDelete={handleDelete} onFinalize={handleFinalizePlayoffs} onPlayoffScore={handlePlayoffScore}/>
             : <div className="center-message">Tournament not found or not accessible. <button className="text-link" onClick={() => navigate('home')}>Back to dashboard</button></div>}
@@ -507,15 +509,17 @@ function Metric({ icon, label, value, hint }: { icon: React.ReactNode; label: st
   return <div className="metric"><div className="metric-icon">{icon}</div><p>{label}</p><div className="metric-value">{value}</div><span>{hint}</span></div>;
 }
 
-function NewWizard({ onBack, onCreate, busy, existingTournament }: {
+function NewWizard({ onBack, onCreate, existingTournament }: {
   onBack: () => void; onCreate: (input: NewTournamentInput) => Promise<void>;
-  busy: boolean; existingTournament?: Tournament;
+  existingTournament?: Tournament;
 }) {
   const [input, setInput] = useState({ ...blankInput, poolCount: String(blankInput.poolCount),
     name:existingTournament?.name??'', sport:existingTournament?.sport??'Volleyball',
     startsOn:existingTournament?.starts_on??randomExampleDate(),
     divisionName:existingTournament?'':'Open',
   });
+  const [submitting, setSubmitting] = useState(false);
+  const submissionInFlight = useRef(false);
   const [teamText, setTeamText] = useState('');
   const [playoffMode, setPlayoffMode] = useState<'championship' | 'multi' | 'none'>('championship');
   const [localError, setLocalError] = useState('');
@@ -574,7 +578,9 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
   const poolSizes = Array.from({length:usablePools},(_,i)=>poolByTeam.filter(pool=>pool===i).length);
   const matchCount = poolSizes.reduce((sum, n) => sum + n * (n - 1) / 2, 0);
   const submit = async (event: React.FormEvent) => {
-    event.preventDefault(); setLocalError('');
+    event.preventDefault();
+    if (submissionInFlight.current) return;
+    setLocalError('');
     try {
       if (teams.length < 2 || teams.length > 64) throw new Error('Please enter 2–64 teams.');
       if (new Set(teams.map(x => x.toLocaleLowerCase())).size !== teams.length) throw new Error('Team names must be unique.');
@@ -586,8 +592,14 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
         if (rule?.enabled) validateScoringRules(rule);
       }
       if (!(input.divisionName??'').trim()) throw new Error('Name this competition division.');
+      submissionInFlight.current = true;
+      setSubmitting(true);
       await onCreate({ ...input, poolCount, teamNames: teams, poolByTeam });
     } catch (e) { setLocalError(e instanceof Error ? e.message : String(e)); }
+    finally {
+      submissionInFlight.current = false;
+      setSubmitting(false);
+    }
   };
   return <div className="page-enter"><button className="back-button" onClick={onBack}><ArrowLeft size={16}/> All tournaments</button>
     <div className="page-heading compact"><div><span className="eyebrow">LET'S BUILD SOMETHING GREAT</span><h1>{existingTournament?'Add custom division':'Create a tournament'}</h1><p>{existingTournament
@@ -687,7 +699,7 @@ function NewWizard({ onBack, onCreate, busy, existingTournament }: {
         <div className="info-inline"><ShieldCheck size={17}/> Bracket seeds and round scoring settings are approved after pool play, before playoff matches are generated.</div>
       </section>
       {localError && <div className="form-error" role="alert">{localError}</div>}
-      <div className="builder-buttons"><button type="button" className="button button-outline" onClick={onBack}>Cancel</button><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Creating…' : existingTournament?'Add division':'Create tournament'} <ArrowRight size={17}/></button></div>
+      <div className="builder-buttons"><button type="button" className="button button-outline" onClick={onBack}>Cancel</button><button type="submit" className="button button-primary" disabled={submitting}>{existingTournament ? (submitting ? 'Adding…' : 'Add division') : (submitting ? 'Creating…' : 'Create tournament')} <ArrowRight size={17}/></button></div>
     </div><aside className="builder-side"><div className="summary-card"><span className="eyebrow">LIVE PREVIEW</span><h3>{input.name.trim() || 'Your tournament'}</h3><p><strong>Division:</strong> {input.divisionName?.trim()||'Untitled'}</p><p>{input.sport} · {input.startsOn || 'Date TBD'}</p>
         <div className="summary-metrics"><div><strong>{teams.length}</strong><span>Teams</span></div><div><strong>{validCount ? poolCount : '—'}</strong><span>Pools</span></div><div><strong>{matchCount}</strong><span>Pool matches</span></div><div><strong>{matchCount*input.poolSets}</strong><span>Pool sets</span></div></div>
         <div className="summary-label">POOLS AT A GLANCE</div>
