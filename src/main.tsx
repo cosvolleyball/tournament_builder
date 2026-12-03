@@ -438,6 +438,12 @@ function PublicHome({ onSignIn }: { onSignIn: () => void }) {
   const [refreshCounter, setRefreshCounter] = useState(0);
 
   useEffect(() => {
+    const reconnect = () => setRefreshCounter(count => count + 1);
+    window.addEventListener('online', reconnect);
+    return () => window.removeEventListener('online', reconnect);
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     setLoadingDirectory(true);
     setDirectoryError('');
