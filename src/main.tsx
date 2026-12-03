@@ -108,7 +108,7 @@ function App() {
         clearPrivateWorkspace();
       } else {
         const nextUserId = nextSession?.user.id ?? null;
-        if (previousUserId.current && nextUserId && previousUserId.current !== nextUserId) {
+        if (previousUserId.current && previousUserId.current !== nextUserId) {
           // Prevent data from the prior organizer appearing when switching users.
           clearPrivateWorkspace();
         }
@@ -209,8 +209,8 @@ function App() {
     window.history.pushState(null, '', url);
     setScreen(where); setActiveId(id); setActiveDivisionId(divisionId); setMobileMenu(false); setError('');
   };
-  const reload = async (id: string) => {
-    const version = workspaceVersion.current;
+  const reload = async (id: string, version: number) => {
+    if (workspaceVersion.current !== version) return;
     const [next, summaries] = await Promise.all([getTournament(id,activeDivisionId), listTournaments(session?.user.id ?? null)]);
     if (workspaceVersion.current !== version) return;
     // A slow poll or a save from a previously selected division must not
@@ -219,17 +219,18 @@ function App() {
     setBundle(current => current?.tournament.id === id && current.selectedCompetitionDivisionId === next.selectedCompetitionDivisionId ? next : current);
     setRecords(summaries);
   };
-  const perform = async (fn: () => Promise<void>, success: string) => {
+  const perform = async (fn: (version: number) => Promise<void>, success: string) => {
+    const version = workspaceVersion.current;
     setBusy(true); setError('');
-    try { await fn(); setToast(success); }
-    catch (e) { setError(String(e instanceof Error ? e.message : e)); }
-    finally { setBusy(false); }
+    try { await fn(version); if (workspaceVersion.current === version) setToast(success); }
+    catch (e) { if (workspaceVersion.current === version) setError(String(e instanceof Error ? e.message : e)); }
+    finally { if (workspaceVersion.current === version) setBusy(false); }
   };
   const handleCreate = async (input: NewTournamentInput) => {
     const created = createBundle(input);
-    const version = workspaceVersion.current;
-    await perform(async () => {
+    await perform(async version => {
       await createTournament(created, session?.user.id ?? null);
+      if (workspaceVersion.current !== version) return;
       const next = await listTournaments(session?.user.id ?? null);
       if (workspaceVersion.current !== version) return;
       setRecords(next);
@@ -241,16 +242,16 @@ function App() {
     const parentId = bundle.tournament.id;
     const created = createBundle({...input,name:bundle.tournament.name,
       sport:bundle.tournament.sport,startsOn:bundle.tournament.starts_on??''});
-    await perform(async () => {
+    await perform(async version => {
       const newDivisionId = await addCompetitionDivision(parentId,created,session?.user.id??null);
-      navigate('detail',parentId,newDivisionId);
+      if (workspaceVersion.current === version) navigate('detail',parentId,newDivisionId);
     }, `Division “${created.competitionDivisionName}” added.`);
   };
   const handleStatus = async (status: 'published' | 'pool_play') => {
     if (!bundle || !owner) return;
-    await perform(async () => {
+    await perform(async version => {
       await changeStatus(bundle.tournament.id, status);
-      await reload(bundle.tournament.id);
+      await reload(bundle.tournament.id, version);
     },
       status === 'published' ? 'Tournament published.' : 'Pool play started.');
   };
@@ -266,12 +267,14 @@ function App() {
     const reason = scoreError(pairs, source.tournament.pool_sets, rules.targetPoints, rules.winByTwo, rules.pointCap);
     if (reason) throw new Error(reason);
     const scores: SetScore[] = pairs.map(([score_a, score_b], i) => ({ match_id: match.id, set_number: i + 1, score_a, score_b }));
+    const version = workspaceVersion.current;
     setBusy(true);
     try {
       await submitScore(source.tournament.id, match.id, scores, !owner);
-      await reload(source.tournament.id);
+      await reload(source.tournament.id, version);
+      if (workspaceVersion.current !== version) return;
       setToast(owner ? 'Score saved and standings updated.' : 'Score submitted. Only an organizer can correct it.');
-    } finally { setBusy(false); }
+    } finally { if (workspaceVersion.current === version) setBusy(false); }
   };
   // The alpha build uses the pre-created Supabase email/password account.
   // Public signups are disabled at the Supabase project level.
@@ -279,9 +282,9 @@ function App() {
   const handleFinalizePlayoffs = async (assignments: BracketAssignments, roundRules: RoundRulesByBracket, noByes: boolean) => {
     if (!bundle || !owner) throw new Error('Only an organizer may finalize pool play.');
     const id = bundle.tournament.id;
-    await perform(async () => {
+    await perform(async version => {
       await finalizePoolAndCreatePlayoffs(bundle, assignments, roundRules, noByes);
-      await reload(id);
+      await reload(id, version);
     }, bundle.divisions.length ? 'Pool play finalized. Playoff brackets generated.' : 'Final standings approved.');
   };
   /**
@@ -299,6 +302,7 @@ function App() {
       if (lock) throw new Error(lock);
     }
     const id = source.tournament.id;
+    const version = workspaceVersion.current;
     setBusy(true);
     try {
       if (match.status === 'completed') {
@@ -307,11 +311,12 @@ function App() {
       } else {
         await submitPlayoffScore(match.id, scores);
       }
-      await reload(id);
+      await reload(id, version);
+      if (workspaceVersion.current !== version) return;
       setToast(match.status === 'completed'
         ? 'Playoff result corrected. Advancing team updated if needed.'
         : 'Playoff result recorded. Winner advanced automatically.');
-    } finally { setBusy(false); }
+    } finally { if (workspaceVersion.current === version) setBusy(false); }
   };
   const signIn = () => setLoginOpen(true);
   const submitLogin = async (email: string, password: string) => {
@@ -338,9 +343,9 @@ function App() {
   const handleDelete = async () => {
     if (!bundle || !window.confirm(`Permanently delete “${bundle.tournament.name}”? This cannot be undone.`)) return;
     const id = bundle.tournament.id;
-    const version = workspaceVersion.current;
-    await perform(async () => {
+    await perform(async version => {
       await deleteTournament(id);
+      if (workspaceVersion.current !== version) return;
       const next = await listTournaments(session?.user.id ?? null);
       if (workspaceVersion.current !== version) return;
       setRecords(next);
