@@ -24,7 +24,7 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,aud,role) VALUES(a,'authenticated','authenticated'),(b,'authenticated','authenticated');
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',a,'role','authenticated')::text,true);
-  EXECUTE 'SET LOCAL ROLE authenticated';
+  -- Explicit IDs seed the cross-table authorization fixture.
   INSERT INTO public.tournaments(id,owner_id,name) VALUES(t,a,'QA rollback security');
   INSERT INTO public.competition_divisions(id,tournament_id,name,sort_order,pool_count,pool_sets)
     VALUES(d,t,'Custom Security',0,1,1);
@@ -66,18 +66,22 @@ BEGIN
   rejected:=false;
   BEGIN UPDATE public.tournaments SET owner_id=b WHERE id=t; EXCEPTION WHEN insufficient_privilege THEN rejected:=true; END;
   IF NOT rejected THEN RAISE EXCEPTION 'Owner reassignment allowed'; END IF; checks:=checks+1;
-  UPDATE public.tournaments SET status='pool_play' WHERE id=t;
-  UPDATE public.competition_divisions SET status='pool_play' WHERE id=d;
+  PERFORM public.advance_tournament_phase(t,'published');
+  PERFORM public.advance_tournament_phase(t,'pool_play');
   -- B's direct UPDATE and DELETE must affect zero rows (or deny permission).
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',b,'role','authenticated')::text,true);
   FOREACH table_name IN ARRAY ARRAY['tournaments','competition_divisions','teams','pools','pool_teams','matches','playoff_brackets'] LOOP
     predicate:=CASE table_name WHEN 'tournaments' THEN format('id=%L',t) ELSE format('tournament_id=%L',t) END;
     col:=CASE table_name WHEN 'tournaments' THEN 'name' ELSE 'tournament_id' END;
-    EXECUTE format('UPDATE public.%I SET %I=%I WHERE %s',table_name,col,col,predicate);
-    GET DIAGNOSTICS cnt=ROW_COUNT;
+    BEGIN
+      EXECUTE format('UPDATE public.%I SET %I=%I WHERE %s',table_name,col,col,predicate);
+      GET DIAGNOSTICS cnt=ROW_COUNT;
+    EXCEPTION WHEN insufficient_privilege THEN cnt:=0; END;
     IF cnt<>0 THEN RAISE EXCEPTION 'B updates A %',table_name; END IF; checks:=checks+1;
-    EXECUTE format('DELETE FROM public.%I WHERE %s',table_name,predicate);
-    GET DIAGNOSTICS cnt=ROW_COUNT;
+    BEGIN
+      EXECUTE format('DELETE FROM public.%I WHERE %s',table_name,predicate);
+      GET DIAGNOSTICS cnt=ROW_COUNT;
+    EXCEPTION WHEN insufficient_privilege THEN cnt:=0; END;
     IF cnt<>0 THEN RAISE EXCEPTION 'B deletes A %',table_name; END IF; checks:=checks+1;
   END LOOP;
   rejected:=false;

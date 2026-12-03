@@ -18,8 +18,7 @@ try {
   const started = Promise.withResolvers();
   const parents = [];
   const divisions = [];
-  const attempts = {tournaments:0, competition_divisions:0};
-  let heldTable = 'tournaments';
+  const attempts = {create:0, add:0};
   let posted = Promise.withResolvers();
   let response = Promise.withResolvers();
   await page.route('**/*', async route => {
@@ -33,15 +32,18 @@ try {
     assert.equal(url.hostname, project+'.supabase.co');
     const table = url.pathname.split('/').pop();
     if (req.method() === 'POST') {
-      if (table === heldTable) {
-        attempts[table]++;
-        posted.resolve();
-        const ok = await response.promise;
-        if (!ok) return route.fulfill({status:400,json:{message:'Fixture rejected submission'}});
-      }
-      if (table === 'tournaments') parents.push(req.postDataJSON());
-      if (table === 'competition_divisions') divisions.push(req.postDataJSON());
-      return route.fulfill({status:201,body:''});
+      assert.equal(table, 'create_tournament_division');
+      const { p_bundle: bundle, p_existing_tournament_id: parentId } = req.postDataJSON();
+      const action = parentId ? 'add' : 'create';
+      attempts[action]++;
+      posted.resolve();
+      if (!await response.promise) return route.fulfill({status:400,json:{message:'Fixture rejected submission'}});
+      const id = 'division-' + divisions.length;
+      if (!parentId) parents.push({...bundle.tournament,owner_id:'owner'});
+      divisions.push({...bundle.tournament, id, tournament_id:parentId ?? bundle.tournament.id,
+        name:bundle.competitionDivisionName, sort_order:divisions.length});
+      assert.equal(bundle.matches.length,1);
+      return route.fulfill({json:id});
     }
     assert.equal(req.method(),'GET');
     const id = url.searchParams.get('id')?.slice(3);
@@ -89,12 +91,11 @@ try {
       }
     }
   }
-  await checkSubmission('tournaments','Create tournament');
-  heldTable='competition_divisions';
+  await checkSubmission('create','Create tournament');
   await page.getByRole('button',{name:'Add division',exact:true}).click();
   await checkIdle('Add division');
   await page.locator('#division-name').fill('Junior');
-  await checkSubmission('competition_divisions','Add division');
+  await checkSubmission('add','Add division');
   assert.equal(parents.length,1);
   assert.equal(divisions.length,2);
   assert.equal(new URL(page.url()).searchParams.get('d'),divisions[1].id);

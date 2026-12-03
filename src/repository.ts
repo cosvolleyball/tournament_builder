@@ -222,136 +222,27 @@ export async function getTournament(id: string, divisionId?: string | null): Pro
   };
 }
 
-/**
- * Persist a new tournament with its first organizer-named competition division.
- * Insertion order follows foreign key dependencies. If anything fails,
- * removing the parent tournament cascades all child records.
- *
- * Known limitation: these inserts are not a single server-side transaction.
- * The cleanup path removes the parent tournament if a child insert fails.
- */
+/** The reviewed division, including its complete schedule, commits in one RPC. */
+async function saveDivision(bundle: TournamentBundle, existingTournamentId: string | null): Promise<string> {
+  const { data, error } = await requireDb().rpc('create_tournament_division', {
+    p_bundle: bundle, p_existing_tournament_id: existingTournamentId,
+  });
+  check(error);
+  return data;
+}
+
 export async function createTournament(bundle: TournamentBundle, userId: string | null): Promise<void> {
   if (demoMode) { writeDemo([bundle, ...demoBundles()]); return; }
   if (!userId) throw new Error('Sign in before creating a tournament.');
-  const db = requireDb();
-  const t = bundle.tournament;
-  const newDivisionId = crypto.randomUUID();
-  const { error: tError } = await db.from('tournaments').insert({
-    id: t.id, owner_id: userId, name: t.name, sport: t.sport,
-    starts_on: t.starts_on, status: t.status, created_at: t.created_at,
-  });
-  check(tError);
-
-  try {
-    const { error: dError } = await db.from('competition_divisions').insert({
-      id: newDivisionId, tournament_id: t.id, name: bundle.competitionDivisionName ?? 'Open', sort_order: 0,
-      status: 'draft', pool_count: t.pool_count, pool_sets: t.pool_sets,
-      target_points: t.target_points, win_by_two: t.win_by_two,
-      point_cap: t.point_cap ?? null, seed_mode: t.seed_mode,
-    });
-    check(dError);
-
-    // Insert one table at a time, in foreign-key order. Using explicit table
-    // names also lets Supabase's TypeScript API check each row's shape, rather
-    // than combining incompatible row types into a union in a generic loop.
-    const teams = bundle.teams.map(row => ({ ...row, division_id: newDivisionId }));
-    if (teams.length) {
-      const { error } = await db.from('teams').insert(teams);
-      check(error);
-    }
-
-    const pools = bundle.pools.map(row => ({ ...row, division_id: newDivisionId }));
-    if (pools.length) {
-      const { error } = await db.from('pools').insert(pools);
-      check(error);
-    }
-
-    const assignments = bundle.poolTeams.map(row => ({
-      ...row, division_id: newDivisionId,
-    }));
-    if (assignments.length) {
-      const { error } = await db.from('pool_teams').insert(assignments);
-      check(error);
-    }
-
-    const brackets = bundle.divisions.map(row => ({
-      ...row, division_id: newDivisionId, status: 'draft',
-    }));
-    if (brackets.length) {
-      const { error } = await db.from('playoff_brackets').insert(brackets);
-      check(error);
-    }
-
-    const matches = bundle.matches.map(row => ({
-      ...row, division_id: newDivisionId, stage: 'pool', bracket_id: null,
-    }));
-    if (matches.length) {
-      const { error } = await db.from('matches').insert(matches);
-      check(error);
-    }
-  } catch (cause) {
-    const { error: cleanupError } = await db.from('tournaments').delete().eq('id', t.id);
-    if (cleanupError) throw new Error(
-      `Setup failed and cleanup also failed: ${cleanupError.message}; original error: ${String(cause)}`
-    );
-    throw cause;
-  }
+  await saveDivision(bundle, null);
 }
 
-/** Add a fully independent custom division to a DRAFT tournament.
- * Existing tournament data and divisions are untouched on failure.
- */
 export async function addCompetitionDivision(
   tournamentId: string, bundle: TournamentBundle, userId: string | null,
 ): Promise<string> {
   if (demoMode) throw new Error('Adding divisions requires Supabase.');
   if (!userId) throw new Error('Sign in before adding a division.');
-  const db = requireDb();
-  const { data: parent, error: parentError } = await db.from('tournaments')
-    .select('id,owner_id,status').eq('id', tournamentId).single();
-  check(parentError);
-  if (!parent || parent.owner_id !== userId || parent.status !== 'draft') {
-    throw new Error('Only the owner can add divisions before the tournament is published.');
-  }
-  const { data: existing, error: listError } = await db.from('competition_divisions')
-    .select('name,sort_order').eq('tournament_id', tournamentId).order('sort_order');
-  check(listError);
-  const name = (bundle.competitionDivisionName ?? '').trim();
-  if (!name || name.length > 100) throw new Error('Enter a division name (1–100 characters).');
-  if ((existing ?? []).some(row => row.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-    throw new Error('Division names must be unique within a tournament.');
-  }
-  const nextOrder = Math.max(-1,...(existing ?? []).map(row => row.sort_order)) + 1;
-  const divisionId = crypto.randomUUID();
-  const { error: insertError } = await db.from('competition_divisions').insert({
-    id: divisionId, tournament_id: tournamentId, name, sort_order: nextOrder,
-    status: 'draft', pool_count: bundle.tournament.pool_count,
-    pool_sets: bundle.tournament.pool_sets, target_points: bundle.tournament.target_points,
-    win_by_two: bundle.tournament.win_by_two,
-    point_cap: bundle.tournament.point_cap ?? null,
-    seed_mode: bundle.tournament.seed_mode,
-  });
-  check(insertError);
-
-  try {
-    const teams = bundle.teams.map(row => ({...row,tournament_id:tournamentId,division_id:divisionId}));
-    const pools = bundle.pools.map(row => ({...row,tournament_id:tournamentId,division_id:divisionId}));
-    const poolTeams = bundle.poolTeams.map(row => ({...row,tournament_id:tournamentId,division_id:divisionId}));
-    const brackets = bundle.divisions.map(row => ({...row,tournament_id:tournamentId,division_id:divisionId,status:'draft'}));
-    const matches = bundle.matches.map(row => ({...row,tournament_id:tournamentId,division_id:divisionId,stage:'pool',bracket_id:null}));
-    // Insert each row type into its specific table. Keeping the table name
-    // literal prevents TypeScript from mixing the different row shapes.
-    if (teams.length) check((await db.from('teams').insert(teams)).error);
-    if (pools.length) check((await db.from('pools').insert(pools)).error);
-    if (poolTeams.length) check((await db.from('pool_teams').insert(poolTeams)).error);
-    if (brackets.length) check((await db.from('playoff_brackets').insert(brackets)).error);
-    if (matches.length) check((await db.from('matches').insert(matches)).error);
-    return divisionId;
-  } catch (cause) {
-    const {error: cleanupError} = await db.from('competition_divisions').delete().eq('id',divisionId);
-    if (cleanupError) throw new Error(`Division creation failed; cleanup failed too: ${cleanupError.message}; original: ${String(cause)}`);
-    throw cause;
-  }
+  return saveDivision(bundle, tournamentId);
 }
 
 /** Transition the tournament lifecycle. Alpha UI controls allowed transitions. */
@@ -363,16 +254,10 @@ export async function changeStatus(id: string, status: 'published' | 'pool_play'
     result.tournament.status = status; writeDemo(data);
     return;
   }
-  const db = requireDb();
-  const previous = status === 'published' ? 'draft' : 'published';
-  // The parent status controls visibility. Advance only from the expected
-  // status so a late click cannot reset an already active tournament.
-  const { error } = await db.from('tournaments').update({status}).eq('id',id).eq('status',previous);
+  const { error } = await requireDb().rpc('advance_tournament_phase', {
+    p_tournament_id: id, p_status: status,
+  });
   check(error);
-  // Apply the tournament-wide transition to divisions still in the source phase.
-  const { error: divisionError } = await db.from('competition_divisions')
-    .update({status}).eq('tournament_id',id).eq('status',previous);
-  check(divisionError);
 }
 
 /** Persist full pool results atomically via the SQL function from database v0.2. */
