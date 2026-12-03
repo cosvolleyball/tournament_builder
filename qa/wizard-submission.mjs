@@ -122,7 +122,40 @@ try {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(new URL(page.url()).search, '');
   assert(!await page.getByText(/Previous organizer division/).count());
-  console.log('PASS navigation during pending detail load, duplicate submission, failed retry and success for both wizards');
+  const expired = await browser.newPage();
+  const key = 'sb-' + project + '-auth-token';
+  await expired.addInitScript(key => localStorage.setItem(key, JSON.stringify({
+    access_token:'expired',refresh_token:'expired',expires_at:Math.floor(Date.now()/1000)-60,user:{id:'owner'},
+  })), key);
+  const refresh = Promise.withResolvers();
+  const afterExpiry = [];
+  await expired.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'qa.local') {
+      const file = url.pathname.replace('/tournament_builder/', '') || 'index.html';
+      const types = {html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/woff2',svg:'image/svg+xml'};
+      return route.fulfill({contentType:types[file.split('.').pop()],body:await readFile(root+'/'+file)});
+    }
+    assert.equal(url.hostname,project+'.supabase.co');
+    if (url.pathname.endsWith('/auth/v1/token')) {
+      refresh.resolve();
+      return route.fulfill({status:400,json:{error:'invalid_grant',message:'Fixture refresh token expired'}});
+    }
+    afterExpiry.push(url.pathname + url.search);
+    return route.fulfill({json:[]});
+  });
+  await expired.goto('https://qa.local/tournament_builder/');
+  await refresh.promise;
+  await expired.waitForFunction(key => !localStorage.getItem(key), key);
+  await expired.locator('.topbar-actions').getByRole('button',{name:'Organizer sign in'}).waitFor();
+  for (const path of afterExpiry) {
+    const request = new URL(path, 'https://fixture.invalid');
+    assert.equal(request.pathname, '/rest/v1/tournaments');
+    assert.equal(request.searchParams.get('status'), 'neq.draft');
+    assert(!request.searchParams.has('owner_id'));
+  }
+  await expired.close();
+  console.log('PASS wizard retries, late account-switch response, and expired session without organizer reads');
 } finally {
   await browser.close();
 }
