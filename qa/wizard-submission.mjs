@@ -52,7 +52,7 @@ try {
       await pending.promise;
       return route.fulfill({status:404,json:{message:'Old detail request'}});
     }
-    const data = table === 'tournaments' ? (id ? parents.find(t=>t.id===id) : parents)
+    const data = table === 'tournaments' ? (id ? parents.find(t=>t.id===id) : parents.filter(t => !url.searchParams.has('owner_id') || url.searchParams.get('owner_id')==='eq.'+t.owner_id))
       : table === 'competition_divisions' ? divisions : [];
     return route.fulfill({json:data});
   });
@@ -99,7 +99,63 @@ try {
   assert.equal(parents.length,1);
   assert.equal(divisions.length,2);
   assert.equal(new URL(page.url()).searchParams.get('d'),divisions[1].id);
-  console.log('PASS navigation during pending detail load, duplicate submission, failed retry and success for both wizards');
+  // Switch accounts while the previous organizer's save is still pending.
+  await page.getByRole('button',{name:'Add division',exact:true}).click();
+  await page.locator('#division-name').fill('Previous organizer division');
+  await page.locator('#teams').fill('Aspen\nSummit');
+  await page.locator('#poolCount').fill('1');
+  response = Promise.withResolvers();
+  posted = Promise.withResolvers();
+  await button.click();
+  await posted.promise;
+  await page.evaluate(key => {
+    const channel = new BroadcastChannel(key);
+    const session = {access_token:'second',refresh_token:'fixture',expires_at:Date.now()/1000+3600,user:{id:'second'}};
+    localStorage.setItem(key, JSON.stringify(session));
+    channel.postMessage({event:'SIGNED_IN',session});
+    channel.close();
+  }, 'sb-' + project + '-auth-token');
+  await page.waitForFunction(() => !location.search && !document.querySelector('form.builder-layout'));
+  const completed = page.waitForResponse(res => res.url().endsWith('/rpc/create_tournament_division'));
+  response.resolve(true);
+  await completed;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(new URL(page.url()).search, '');
+  assert(!await page.getByText(/Previous organizer division/).count());
+  const expired = await browser.newPage();
+  const key = 'sb-' + project + '-auth-token';
+  await expired.addInitScript(key => localStorage.setItem(key, JSON.stringify({
+    access_token:'expired',refresh_token:'expired',expires_at:Math.floor(Date.now()/1000)-60,user:{id:'owner'},
+  })), key);
+  const refresh = Promise.withResolvers();
+  const afterExpiry = [];
+  await expired.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'qa.local') {
+      const file = url.pathname.replace('/tournament_builder/', '') || 'index.html';
+      const types = {html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/woff2',svg:'image/svg+xml'};
+      return route.fulfill({contentType:types[file.split('.').pop()],body:await readFile(root+'/'+file)});
+    }
+    assert.equal(url.hostname,project+'.supabase.co');
+    if (url.pathname.endsWith('/auth/v1/token')) {
+      refresh.resolve();
+      return route.fulfill({status:400,json:{error:'invalid_grant',message:'Fixture refresh token expired'}});
+    }
+    afterExpiry.push(url.pathname + url.search);
+    return route.fulfill({json:[]});
+  });
+  await expired.goto('https://qa.local/tournament_builder/');
+  await refresh.promise;
+  await expired.waitForFunction(key => !localStorage.getItem(key), key);
+  await expired.locator('.topbar-actions').getByRole('button',{name:'Organizer sign in'}).waitFor();
+  for (const path of afterExpiry) {
+    const request = new URL(path, 'https://fixture.invalid');
+    assert.equal(request.pathname, '/rest/v1/tournaments');
+    assert.equal(request.searchParams.get('status'), 'neq.draft');
+    assert(!request.searchParams.has('owner_id'));
+  }
+  await expired.close();
+  console.log('PASS wizard retries, late account-switch response, and expired session without organizer reads');
 } finally {
   await browser.close();
 }
