@@ -26,7 +26,8 @@ BEGIN
       tid:=gen_random_uuid(); did:=gen_random_uuid(); other_did:=gen_random_uuid();
       bid:=gen_random_uuid(); pid:=gen_random_uuid(); ids:='{}'; first_mid:=null;
       PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',owner_a,'role','authenticated')::text,true);
-      EXECUTE 'SET LOCAL ROLE authenticated';
+      -- Seed the synthetic graph as the fixture administrator.
+      EXECUTE 'RESET ROLE';
       INSERT INTO public.tournaments(id,owner_id,name) VALUES(tid,owner_a,'QA rollback integration');
       INSERT INTO public.competition_divisions(id,tournament_id,name,sort_order,pool_count,pool_sets)
         VALUES(did,tid,'Custom A',0,1,1),(other_did,tid,'Custom BB',1,1,1);
@@ -50,6 +51,7 @@ BEGIN
         INSERT INTO public.matches(id,tournament_id,division_id,pool_id,team_a_id,team_b_id,round_number,sequence)
           VALUES(mid,tid,did,pid,ids[i],ids[j],k,1);
       END LOOP; END LOOP;
+      EXECUTE 'SET LOCAL ROLE authenticated';
       -- A sees its draft, B and anon cannot. All mutations target only fixture IDs.
       IF (SELECT count(*) FROM public.tournaments WHERE id=tid)<>1 THEN RAISE EXCEPTION 'Owner draft missing'; END IF;
       PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',owner_b,'role','authenticated')::text,true);
@@ -67,8 +69,8 @@ BEGIN
       IF NOT rejected THEN RAISE EXCEPTION 'Anon scored draft'; END IF;
       EXECUTE 'RESET ROLE'; EXECUTE 'SET LOCAL ROLE authenticated';
       PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',owner_a,'role','authenticated')::text,true);
-      UPDATE public.tournaments SET status='pool_play' WHERE id=tid;
-      UPDATE public.competition_divisions SET status='pool_play' WHERE tournament_id=tid;
+      PERFORM public.advance_tournament_phase(tid,'published');
+      PERFORM public.advance_tournament_phase(tid,'pool_play');
       EXECUTE 'RESET ROLE'; EXECUTE 'SET LOCAL ROLE anon';
       PERFORM set_config('request.jwt.claims','{"role":"anon"}',true);
       IF (SELECT count(*) FROM public.matches WHERE division_id=did)<>k THEN RAISE EXCEPTION 'Published fixtures missing'; END IF;

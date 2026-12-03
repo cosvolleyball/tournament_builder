@@ -58,16 +58,8 @@ async function scenario(width, role, phase, stale = false) {
     const req=route.request(),url=new URL(req.url());
     if(url.hostname.endsWith('.supabase.co')){
       const table=url.pathname.split('/').pop();
-      if(req.method()==='PATCH' && lifecycle){
-        if (table === 'tournaments') {
-          assert.equal(url.searchParams.get('status'),'eq.published');
-          return route.fulfill({status:204});
-        }
-        assert.equal(table,'competition_divisions');
-        assert.equal(url.searchParams.get('tournament_id'),'eq.tour');
-        assert.equal(url.searchParams.has('id'),false);
-        assert.equal(url.searchParams.get('status'),'eq.published');
-        assert.equal(req.postDataJSON().status,'pool_play');
+      if(req.method()==='POST' && lifecycle && table==='advance_tournament_phase'){
+        assert.deepEqual(req.postDataJSON(), {p_tournament_id:'tour',p_status:'pool_play'});
         divisionUpdates++;
         for (const item of competitionDivisions) {
           if (item.status === 'published') item.status = 'pool_play';
