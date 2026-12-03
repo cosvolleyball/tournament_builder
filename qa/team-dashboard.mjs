@@ -29,6 +29,7 @@ async function scenario(width, role, phase, stale = false) {
     {...division,id:'active',name:'Intermediate',status:'pool_play',sort_order:4},
   );
   let divisionUpdates = 0;
+  let simulateFailedRead = lifecycle;
   const teams=['Aspen','Bears','Canyon','Dunes'].map((name,seed)=>({id:name,seed:seed+1,name}));
   const targetFields=pool?{pool_id:'p2'}:{bracket_id:'silver',playoff_phase:phase==='single'?'upper':phase};
   const target=match('target',2,phase==='lower'?202:3,'Bears','Aspen',targetFields);
@@ -75,6 +76,10 @@ async function scenario(width, role, phase, stale = false) {
         }
         return route.fulfill({status:204,headers:{'access-control-allow-origin':'*'}});
       }
+      if (table === 'tournaments' && url.searchParams.has('id') && simulateFailedRead) {
+        simulateFailedRead = false;
+        return route.fulfill({status:400,json:{message:'Fixture disconnected'}});
+      }
       const filter = url.searchParams.get('division_id') ?? 'eq.div';
       const wanted = filter.startsWith('in.') ? filter.slice(4,-1).split(',') : [filter.slice(3)];
       const parent={id:'tour',name:'Cup',owner_id:'owner',sport:'Volleyball',status};
@@ -103,6 +108,10 @@ async function scenario(width, role, phase, stale = false) {
       return;
     }
     if (lifecycle) {
+      await page.getByText('Fixture disconnected',{exact:true}).waitFor();
+      await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+      await tab(page,'Overview').waitFor();
+      assert.equal(await page.getByText('Fixture disconnected',{exact:true}).count(),0);
       const finder=tab(page,'Find my team');
       await finder.click();
       await page.locator('#find-team').selectOption('Aspen');

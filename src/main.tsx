@@ -135,20 +135,6 @@ function App() {
     return () => { cancelled = true; };
   }, [userId, authChecked]);
 
-  useEffect(() => {
-    // Clear old details immediately when a new detail load begins. Ignore
-    // responses from a previous login, tournament, or unmounted effect.
-    if (!activeId || screen !== 'detail' || !authChecked) { setLoadingDetail(false); return; }
-    let cancelled = false;
-    setBundle(null);
-    setLoadingDetail(true);
-    setError('');
-    getTournament(activeId,activeDivisionId)
-      .then(next => { if (!cancelled) setBundle(next); })
-      .catch(e => { if (!cancelled) setError(String(e.message ?? e)); })
-      .finally(() => { if (!cancelled) setLoadingDetail(false); });
-    return () => { cancelled = true; };
-  }, [activeId, activeDivisionId, screen, authChecked, userId]);
 
   useEffect(() => {
     const handler = () => {
@@ -174,38 +160,50 @@ function App() {
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
-  // Keep open tournament pages up to date for spectators without requiring
-  // Supabase Realtime replication settings. Scores are refreshed periodically
-  // when the tab is visible; a new score is reloaded immediately after saving.
+  // One detail request handles initial load and refresh. Keep a loaded
+  // tournament visible during reconnects and retry an initial failure.
   useEffect(() => {
-    if (!supabase || !authChecked || screen !== 'detail' || !activeId) return;
-    const id = activeId;
+    if (!authChecked || screen !== 'detail' || !activeId) {
+      setLoadingDetail(false);
+      return;
+    }
+    setBundle(null);
+    setLoadingDetail(true);
+    setError('');
+    let loaded = false;
     let cancelled = false;
     let inFlight = false;
-    const refresh = async () => {
-      if (inFlight || !navigator.onLine || document.visibilityState !== 'visible') return;
+    const refresh = async (initial = false) => {
+      if (inFlight || (!initial && (!navigator.onLine || document.visibilityState !== 'visible'))) return;
       inFlight = true;
       const version = workspaceVersion.current;
       const revision = detailRevision.current;
+      const current = () => !cancelled && workspaceVersion.current === version && detailRevision.current === revision;
       try {
-        const next = await getTournament(id,activeDivisionId);
-        if (cancelled || workspaceVersion.current !== version || revision !== detailRevision.current) return;
-        setBundle(current => current?.tournament.id === id ? next : current);
-      } catch {
-        // A temporary network failure should not interrupt an active score form.
-        // Explicit actions still surface errors through their normal UI paths.
+        const next = await getTournament(activeId, activeDivisionId);
+        if (!current()) return;
+        if (!loaded) setError('');
+        loaded = true;
+        setBundle(next);
+      } catch (cause) {
+        if (current() && !loaded) setError(cause instanceof Error ? cause.message : String(cause));
       } finally {
+        if (current()) setLoadingDetail(false);
         inFlight = false;
       }
     };
-    const timer = window.setInterval(refresh, 15000);
-    window.addEventListener('online', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    void refresh(true);
+    if (!supabase) return () => { cancelled = true; };
+
+    const resume = () => void refresh();
+    const timer = window.setInterval(resume, 15000);
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
-      window.removeEventListener('online', refresh);
-      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
     };
   }, [authChecked, screen, activeId, activeDivisionId, userId]);
 
