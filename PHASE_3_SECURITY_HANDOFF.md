@@ -2,7 +2,9 @@
 
 ## Release state
 
-Owner manual Phase 2 production testing passed. Production base `34a1d1a` on `master`. Development branch `security/phase-3-review`, draft [PR #17](https://github.com/cosvolleyball/tournament_builder/pull/17). The owner must explicitly approve release. No production migration, Pages deployment, Auth setting or secret changed.
+**Released and verified.** The owner approved [PR #17](https://github.com/cosvolleyball/tournament_builder/pull/17) at `b37da19`. The production branch `master` now points to [`fd3a191`](https://github.com/cosvolleyball/tournament_builder/commit/fd3a191e1f475d4a63411f55a023de6b49126b2a). Its tree matches the reviewed candidate. [Successful Pages deployment](https://github.com/cosvolleyball/tournament_builder/actions/runs/47061567511)
+
+The served HTML and application JavaScript matched a local rebuild using the public production configuration. A fresh anonymous WebKit session loaded the published tournament directory, opened a published tournament and displayed the organizer sign-in form. No production login or score write was exercised. Authenticated workflow tests ran earlier in isolation. This release contained frontend and dependency changes only. No Tournament Builder database migration or Auth change was needed. Phase 2 manual production testing passed before release.
 
 | Severity | Finding and disposition |
 | --- | --- |
@@ -26,7 +28,7 @@ React renders user-supplied values through text/attribute handling. No raw HTML 
 - Gitleaks scanned 71 locally available commits at the initial checkpoint and found no secret matches. No privileged credential confirmed. GitHub secret values were not inspected. QA workflows use read-only contents, and the deployment workflow grants Pages/OIDC write for its Pages job. Build/test and deployment share the job. Action tags are mutable. Pinning actions or splitting deploy privileges is a separate operational improvement.
 - There was no paid plan change, production data export, production attack simulation or use of a live organizer session. A synthetic restore demonstrates the procedure; no owner-managed production restore point was independently verified.
 
-## Owner decisions, release and recovery
+## Pre-release decisions and recovery procedure
 
 1. Separately approve the proposed release, and decide whether to keep link-based scoring as designed. New access codes, accounts and hosting changes require additional approval. The confirmed Phase 2 manual pass remains recorded.
 2. Confirm backup owner, last successful restore, retention and encrypted off-site storage. Supabase recommends regular exports on Free. Decide whether the paid compromised-password protection warrants a plan change. [Backup guidance](https://supabase.com/docs/guides/platform/backups) · [Password security](https://supabase.com/docs/guides/auth/password-security)
