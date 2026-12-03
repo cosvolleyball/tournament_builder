@@ -65,20 +65,12 @@ export async function listTournaments(userId: string | null): Promise<Tournament
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
   if (!userId) return [];
   const db = requireDb();
-  const { data, error } = await db.from('tournaments').select('*')
-    .eq('owner_id', userId).order('created_at', { ascending: false });
-  check(error);
-  const rows = data ?? [];
-  if (!rows.length) return [];
-  const { data: settings, error: divisionError } = await db
-    .from('competition_divisions').select('*')
-    .in('tournament_id', rows.map(t => t.id)).order('sort_order');
-  check(divisionError);
-  const firstDivision = new Map<string, any>();
-  for (const division of settings ?? []) {
-    if (!firstDivision.has(division.tournament_id)) firstDivision.set(division.tournament_id, division);
-  }
-  return rows.map(row => ({...asUiTournament(row, firstDivision.get(row.id)), status:row.status}));
+  const rows = await readAllPages((start, end) => db.from('tournaments')
+    .select('*,competition_divisions(pool_count,pool_sets)')
+    .eq('owner_id', userId).order('created_at', { ascending: false }).order('id')
+    .order('sort_order', {referencedTable:'competition_divisions'})
+    .limit(1, {referencedTable:'competition_divisions'}).range(start, end));
+  return rows.map(row => ({...asUiTournament(row, row.competition_divisions?.[0]), status:row.status}));
 }
 
 /**
@@ -131,54 +123,80 @@ export async function getTournament(id: string, divisionId?: string | null): Pro
   const db = requireDb();
   // Fetch tournament metadata and its division list concurrently. They are
   // independent reads, so this saves one network round-trip on detail load.
-  const [tournamentResult, divisionResult] = await Promise.all([
+  const [tournamentResult, compDivisions] = await Promise.all([
     db.from('tournaments').select('*').eq('id', id).single(),
-    db.from('competition_divisions').select('*').eq('tournament_id', id)
-      .order('sort_order'),
+    readCompetitionDivisions(id),
   ]);
   check(tournamentResult.error);
-  check(divisionResult.error);
-  const tournament = tournamentResult.data;
-  const compDivisions = divisionResult.data;
   const chosen = divisionId
-    ? compDivisions?.find(division => division.id === divisionId)
-    : compDivisions?.[0];
+    ? compDivisions.find(division => division.id === divisionId)
+    : compDivisions[0];
   if (!chosen) throw new Error('Competition division not found in this tournament.');
+  const [bundle] = await loadDivisionBundles(tournamentResult.data, compDivisions, [chosen]);
+  return bundle;
+}
 
-  // Independent division records (including both pool and playoff fixtures)
-  // load in the same batch instead of fetching playoff fixtures afterward.
-  // Page by match. Each match embeds at most five set scores, including an
-  // empty array for unplayed matches. Both reads use the caller’s RLS policies.
+function readCompetitionDivisions(id: string) {
+  return readAllPages((start, end) => requireDb().from('competition_divisions').select('*')
+    .eq('tournament_id', id).order('sort_order').order('id').range(start, end));
+}
+
+/** Read siblings together while preserving the same server-side RLS as a division detail load. */
+export async function getSiblingTournaments(active: TournamentBundle): Promise<TournamentBundle[]> {
+  if ((active.competitionDivisions?.length ?? 0) <= 1) return [];
+  const divisions = await readCompetitionDivisions(active.tournament.id);
+  const siblings = divisions.filter(row => row.id !== active.selectedCompetitionDivisionId);
+  const bundles: TournamentBundle[] = [];
+  // Bound the size of the PostgREST division_id filter in large tournaments.
+  for (let offset = 0; offset < siblings.length; offset += 25) {
+    bundles.push(...await loadDivisionBundles(active.tournament, divisions, siblings.slice(offset, offset+25)));
+  }
+  return bundles;
+}
+
+async function loadDivisionBundles(tournament: Tournament, compDivisions: any[], selected: any[]): Promise<TournamentBundle[]> {
+  const db = requireDb();
+  const ids = selected.map(row => row.id);
+  const byDivision = (table: string, fields = '*') => {
+    const query = db.from(table).select(fields);
+    return ids.length === 1 ? query.eq('division_id', ids[0]) : query.in('division_id', ids);
+  };
   const matchFields = 'id,tournament_id,division_id,pool_id,bracket_id,team_a_id,team_b_id,round_number,sequence,status,playoff_phase,set_scores(match_id,set_number,score_a,score_b)';
-  const [teamsResult, poolsResult, poolTeamsResult, rawMatches, bracketsResult, rulesResult, rawPlayoffs] = await Promise.all([
-    db.from('teams').select('*').eq('division_id', chosen.id).order('seed'),
-    db.from('pools').select('*').eq('division_id', chosen.id).order('sort_order'),
-    db.from('pool_teams').select('*').eq('division_id', chosen.id),
-    readAllPages((start, end) => db.from('matches').select(matchFields)
-      .eq('division_id', chosen.id).eq('stage', 'pool')
-      .order('sequence').order('id').order('set_number', {referencedTable: 'set_scores'}).range(start, end)),
-    db.from('playoff_brackets').select('*').eq('division_id', chosen.id).order('sort_order'),
-    db.from('playoff_round_rules').select('*').eq('division_id', chosen.id).order('round_number'),
-    readAllPages((start, end) => db.from('matches').select(matchFields)
-      .eq('division_id', chosen.id).eq('stage', 'playoff')
-      .order('round_number').order('sequence').order('id').order('set_number', {referencedTable: 'set_scores'}).range(start, end)),
+  const [teams, pools, memberships, matches, brackets, rules, playoffs] = await Promise.all([
+    readAllPages((start,end) => byDivision('teams').order('seed').order('id').range(start,end)),
+    readAllPages((start,end) => byDivision('pools').order('sort_order').order('id').range(start,end)),
+    readAllPages((start,end) => byDivision('pool_teams').order('pool_id').order('team_id').range(start,end)),
+    readAllPages((start,end) => byDivision('matches', matchFields).eq('stage','pool')
+      .order('sequence').order('id').order('set_number', {referencedTable:'set_scores'}).range(start,end)),
+    readAllPages((start,end) => byDivision('playoff_brackets').order('sort_order').order('id').range(start,end)),
+    readAllPages((start,end) => byDivision('playoff_round_rules').order('round_number').order('bracket_id').range(start,end)),
+    readAllPages((start,end) => byDivision('matches', matchFields).eq('stage','playoff')
+      .order('round_number').order('sequence').order('id').order('set_number', {referencedTable:'set_scores'}).range(start,end)),
   ]);
-  for (const result of [teamsResult, poolsResult, poolTeamsResult, bracketsResult, rulesResult]) check(result.error);
+  return selected.map(chosen => {
+    const rows = (all: any[]) => ids.length === 1 ? all : all.filter(row => row.division_id === chosen.id);
+    return makeDivisionBundle(tournament, compDivisions, chosen, rows(teams), rows(pools),
+      rows(memberships), rows(matches), rows(brackets), rows(rules), rows(playoffs));
+  });
+}
 
+function makeDivisionBundle(tournament: Tournament, compDivisions: any[], chosen: any,
+  teamRows: any[], poolRows: any[], poolTeamRows: any[], rawMatches: any[],
+  bracketRows: any[], ruleRows: any[], rawPlayoffs: any[]): TournamentBundle {
   const scoreRows = rawMatches.flatMap(match => match.set_scores);
   const playoffScoreRows = rawPlayoffs.flatMap(match => match.set_scores);
 
-  const teams: Team[] = (teamsResult.data ?? []).map(row => ({
+  const teams: Team[] = teamRows.map(row => ({
     id: row.id, tournament_id: row.tournament_id, name: row.name, seed: row.seed,
   }));
-  const pools: Pool[] = (poolsResult.data ?? []).map(row => ({
+  const pools: Pool[] = poolRows.map(row => ({
     id: row.id, tournament_id: row.tournament_id, label: row.label, sort_order: row.sort_order,
     scoring_override: row.scoring_override ?? false,
     target_points: row.target_points ?? null,
     win_by_two: row.win_by_two ?? null,
     point_cap: row.point_cap ?? null,
   }));
-  const poolTeams: PoolTeam[] = (poolTeamsResult.data ?? []).map(row => ({
+  const poolTeams: PoolTeam[] = poolTeamRows.map(row => ({
     tournament_id: row.tournament_id, pool_id: row.pool_id, team_id: row.team_id,
   }));
   const matches: Match[] = rawMatches.map(row => ({
@@ -186,7 +204,7 @@ export async function getTournament(id: string, divisionId?: string | null): Pro
     team_a_id: row.team_a_id, team_b_id: row.team_b_id,
     round_number: row.round_number, sequence: row.sequence, status: row.status,
   }));
-  const divisions: Division[] = (bracketsResult.data ?? []).map(row => ({
+  const divisions: Division[] = bracketRows.map(row => ({
     id: row.id, tournament_id: row.tournament_id, name: row.name,
     format: row.format, bracket_reset: row.bracket_reset, sort_order: row.sort_order, status: row.status, champion_team_id: row.champion_team_id ?? null,
   }));
@@ -203,7 +221,7 @@ export async function getTournament(id: string, divisionId?: string | null): Pro
     match_id: row.match_id, set_number: row.set_number,
     score_a: row.score_a, score_b: row.score_b,
   }));
-  const roundRules: PlayoffRoundRule[] = (rulesResult.data ?? []).map(row => ({
+  const roundRules: PlayoffRoundRule[] = ruleRows.map(row => ({
     bracket_id:row.bracket_id, round_number:row.round_number,
     best_of:row.best_of as 1|3|5,
     target_points:row.target_points, win_by_two:row.win_by_two,point_cap:row.point_cap,
@@ -216,7 +234,7 @@ export async function getTournament(id: string, divisionId?: string | null): Pro
     selectedCompetitionDivisionId: chosen.id,
     competitionDivisionName: chosen.name,
     competitionDivisions: (compDivisions ?? []).map(division => ({
-      id: division.id, tournament_id: id, name: division.name,
+      id: division.id, tournament_id: tournament.id, name: division.name,
       sort_order: division.sort_order, status: division.status,
     })),
   };

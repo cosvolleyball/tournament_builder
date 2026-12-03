@@ -10,7 +10,7 @@ const source = await readFile(root + '/' + entry, 'utf8');
 const project = source.match(/https:\/\/([a-z0-9]+)\.supabase\.co/)[1];
 const browser = await webkit.launch();
 try {
-  const page = await browser.newPage({viewport:{width:1280,height:900}});
+  const page = await browser.newPage({viewport:{width:Number(process.env.QA_WIDTH ?? 1280),height:900}});
   await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({
     access_token:'fixture', refresh_token:'fixture', expires_at:Date.now()/1000+3600, user:{id:'owner'},
   })), 'sb-' + project + '-auth-token');
@@ -58,6 +58,8 @@ try {
   });
   await page.goto('https://qa.local/tournament_builder/?t=slow');
   await started.promise;
+  const menu = page.getByRole('button',{name:'Open menu'});
+  if (await menu.isVisible()) await menu.click();
   await page.getByRole('button',{name:'New tournament',exact:true}).click();
   const button = page.locator('form button[type=submit]');
   async function checkIdle(label) {
@@ -66,6 +68,7 @@ try {
     assert.equal((await button.innerText()).trim(), label);
   }
   await checkIdle('Create tournament');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth + 1));
   pending.resolve();
   await page.locator('#t-name').fill('Fixture Cup');
   async function checkSubmission(table, label) {

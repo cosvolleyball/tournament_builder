@@ -390,3 +390,13 @@
   .center-overview dl { grid-template-columns: repeat(2, 1fr); }
   .control-center .card-heading { flex-wrap: wrap; }
 }
+
+/* Keep the entry dialog scrollable when the mobile keyboard reduces the viewport. */
+.modal { max-height: calc(100dvh - 36px); }
+.modal-desc, .score-entry-row > span:first-child { color: #526782; }
+@media (max-width: 620px) {
+  .builder-form :is(input, select, textarea) { font-size: max(16px, 1rem); }
+  .modal-footer .button { min-height: 44px; }
+}
+.bracket-scroll { scrollbar-width: auto; }
+.elimination-tree .bracket-match, .lower-bracket-tree .bracket-match { border-color: #859dbe; }

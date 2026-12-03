@@ -135,20 +135,6 @@ function App() {
     return () => { cancelled = true; };
   }, [userId, authChecked]);
 
-  useEffect(() => {
-    // Clear old details immediately when a new detail load begins. Ignore
-    // responses from a previous login, tournament, or unmounted effect.
-    if (!activeId || screen !== 'detail' || !authChecked) { setLoadingDetail(false); return; }
-    let cancelled = false;
-    setBundle(null);
-    setLoadingDetail(true);
-    setError('');
-    getTournament(activeId,activeDivisionId)
-      .then(next => { if (!cancelled) setBundle(next); })
-      .catch(e => { if (!cancelled) setError(String(e.message ?? e)); })
-      .finally(() => { if (!cancelled) setLoadingDetail(false); });
-    return () => { cancelled = true; };
-  }, [activeId, activeDivisionId, screen, authChecked, userId]);
 
   useEffect(() => {
     const handler = () => {
@@ -174,32 +160,51 @@ function App() {
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
-  // Keep open tournament pages up to date for spectators without requiring
-  // Supabase Realtime replication settings. Scores are refreshed periodically
-  // when the tab is visible; a new score is reloaded immediately after saving.
+  // One detail request handles initial load and refresh. Keep a loaded
+  // tournament visible during reconnects and retry an initial failure.
   useEffect(() => {
-    if (!supabase || !authChecked || screen !== 'detail' || !activeId) return;
-    const id = activeId;
+    if (!authChecked || screen !== 'detail' || !activeId) {
+      setLoadingDetail(false);
+      return;
+    }
+    setBundle(null);
+    setLoadingDetail(true);
+    setError('');
+    let loaded = false;
     let cancelled = false;
     let inFlight = false;
-    const refresh = async () => {
-      if (inFlight || document.visibilityState !== 'visible') return;
+    const refresh = async (initial = false) => {
+      if (inFlight || (!initial && (!navigator.onLine || document.visibilityState !== 'visible'))) return;
       inFlight = true;
       const version = workspaceVersion.current;
       const revision = detailRevision.current;
+      const current = () => !cancelled && workspaceVersion.current === version && detailRevision.current === revision;
       try {
-        const next = await getTournament(id,activeDivisionId);
-        if (cancelled || workspaceVersion.current !== version || revision !== detailRevision.current) return;
-        setBundle(current => current?.tournament.id === id ? next : current);
-      } catch {
-        // A temporary network failure should not interrupt an active score form.
-        // Explicit actions still surface errors through their normal UI paths.
+        const next = await getTournament(activeId, activeDivisionId);
+        if (!current()) return;
+        if (!loaded) setError('');
+        loaded = true;
+        setBundle(next);
+      } catch (cause) {
+        if (current() && !loaded) setError(cause instanceof Error ? cause.message : String(cause));
       } finally {
+        if (current()) setLoadingDetail(false);
         inFlight = false;
       }
     };
-    const timer = window.setInterval(refresh, 15000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    void refresh(true);
+    if (!supabase) return () => { cancelled = true; };
+
+    const resume = () => void refresh();
+    const timer = window.setInterval(resume, 15000);
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
   }, [authChecked, screen, activeId, activeDivisionId, userId]);
 
   const navigate = (where: Screen, id: string | null = null, divisionId: string | null = null, target: CenterTarget | null = null) => {
@@ -429,6 +434,12 @@ function PublicHome({ onSignIn }: { onSignIn: () => void }) {
   const [loadingDirectory, setLoadingDirectory] = useState(true);
   const [directoryError, setDirectoryError] = useState('');
   const [refreshCounter, setRefreshCounter] = useState(0);
+
+  useEffect(() => {
+    const reconnect = () => setRefreshCounter(count => count + 1);
+    window.addEventListener('online', reconnect);
+    return () => window.removeEventListener('online', reconnect);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1453,10 +1464,10 @@ function PlayoffScoreModal({ match, bundle, teamName, busy, onClose, onSave }: {
         <div className="score-header"><strong>{teamName(match.team_a_id)}</strong><span>VS</span><strong>{teamName(match.team_b_id)}</strong></div>
         {fields.map(([a,b],i)=><div className="score-entry-row" key={i}>
           <span>Set {i+1}{i===rule.best_of-1&&rule.best_of>1?' (decider)':''}</span>
-          <input aria-label={`Set ${i+1} first team score`} type="number" min={0} max={999} value={a}
+          <input aria-label={`Set ${i+1} first team score`} type="number" inputMode="numeric" min={0} max={999} value={a}
             onChange={e=>setFields(old=>old.map((v,j)=>j===i?([e.target.value,v[1]] as [string,string]):v))}/>
           <span>—</span>
-          <input aria-label={`Set ${i+1} second team score`} type="number" min={0} max={999} value={b}
+          <input aria-label={`Set ${i+1} second team score`} type="number" inputMode="numeric" min={0} max={999} value={b}
             onChange={e=>setFields(old=>old.map((v,j)=>j===i?([v[0],e.target.value] as [string,string]):v))}/>
         </div>)}
         {error&&<div className="form-error" role="alert">{error}</div>}
@@ -1513,7 +1524,7 @@ function ScoreModal({ match, bundle, teamName, busy, onClose, onSave }: {
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="score-dialog-title"><button className="modal-x" onClick={onClose} aria-label="Close"><X size={19}/></button>
     <div className="modal-kicker"><ClipboardList size={18}/> POOL PLAY · ROUND {match.round_number}</div><h2 id="score-dialog-title">Enter match score</h2><p className="modal-desc">Each set counts independently toward the standings. If there are two sets, a 1–1 split is allowed.</p>
     <form onSubmit={save}><div className="score-header"><strong>{teamName(match.team_a_id)}</strong><span>VS</span><strong>{teamName(match.team_b_id)}</strong></div>
-      {pairs.map((row,i)=><div className="score-entry-row" key={i}><span>Set {i+1}</span><input aria-label={`Set ${i+1} ${teamName(match.team_a_id)} score`} required type="number" min={0} max={999} value={row[0]} onChange={e=>setPairs(old=>old.map((v,j)=>j===i?([e.target.value,v[1]] as [string,string]):v))}/><span>—</span><input aria-label={`Set ${i+1} ${teamName(match.team_b_id)} score`} required type="number" min={0} max={999} value={row[1]} onChange={e=>setPairs(old=>old.map((v,j)=>j===i?([v[0],e.target.value] as [string,string]):v))}/></div>)}
+      {pairs.map((row,i)=><div className="score-entry-row" key={i}><span>Set {i+1}</span><input aria-label={`Set ${i+1} ${teamName(match.team_a_id)} score`} required type="number" inputMode="numeric" min={0} max={999} value={row[0]} onChange={e=>setPairs(old=>old.map((v,j)=>j===i?([e.target.value,v[1]] as [string,string]):v))}/><span>—</span><input aria-label={`Set ${i+1} ${teamName(match.team_b_id)} score`} required type="number" inputMode="numeric" min={0} max={999} value={row[1]} onChange={e=>setPairs(old=>old.map((v,j)=>j===i?([v[0],e.target.value] as [string,string]):v))}/></div>)}
       <div className="score-help">First to {rules.targetPoints}{rules.winByTwo?', win by 2':''}{rules.pointCap != null ? `, capped at ${rules.pointCap}` : ''}. Scores update all pool standings automatically. {match.status === 'scheduled' ? 'Once submitted publicly, only the organizer can correct this result.' : ''}</div>
       {error && <div className="form-error" role="alert">{error}</div>}
       <div className="modal-footer"><button className="button button-outline" type="button" onClick={onClose}>Cancel</button><button className="button button-primary" type="submit" disabled={busy}><Save size={16}/> {busy?'Saving…':'Save result'}</button></div>
