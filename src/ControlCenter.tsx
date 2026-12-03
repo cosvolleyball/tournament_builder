@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { groupScoresByMatch } from './engine';
-import { getTournament } from './repository';
+import { getSiblingTournaments } from './repository';
 import { divisionProgress, type CenterTarget, type FixtureAction } from './controlCenter';
 import type { TeamFixture } from './teamProgress';
 import type { TournamentBundle } from './types';
@@ -72,8 +72,7 @@ export function ControlCenter({active, busy, onOpen, renderEditor}: Props) {
   // Sibling reads run only while the organizer has this tab open.
   useEffect(() => {
     let cancelled = false;
-    const siblings = (active.competitionDivisions ?? []).filter(d => d.id !== active.selectedCompetitionDivisionId);
-    Promise.all(siblings.map(d => getTournament(active.tournament.id, d.id))).then(values => {
+    getSiblingTournaments(active).then(values => {
       if (!cancelled) { setOthers(values); setFailed(false); }
     }).catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
