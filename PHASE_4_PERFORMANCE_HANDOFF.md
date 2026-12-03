@@ -2,7 +2,9 @@
 
 ## Release state
 
-Development and isolated validation finished. Awaiting explicit owner release approval. Phase 3 manual testing is complete per owner. Production baseline `master` at `fd3a191`. Candidate `perf/phase-4` at `ef96124`. [Draft PR #18](https://github.com/cosvolleyball/tournament_builder/pull/18)
+**Released and verified.** The owner approved [PR #18](https://github.com/cosvolleyball/tournament_builder/pull/18). Production `master` is at [`52d2d9c`](https://github.com/cosvolleyball/tournament_builder/commit/52d2d9c0a90b4ed38c45394869c5e4cede53162d), whose tree matches the reviewed `perf/phase-4` candidate `ef96124`. [Successful Pages deployment](https://github.com/cosvolleyball/tournament_builder/actions/runs/47184395085)
+
+The served HTML and application JavaScript matched a build of the reviewed source using the public production configuration. Read-only WebKit verification loaded the public directory, a published tournament and the organizer sign-in screen. Organizer actions were exercised in isolated testing. Tournament Builder required no database migration.
 
 | Checkpoint | Change |
 | --- | --- |
@@ -30,6 +32,6 @@ Stable offset pagination addresses API truncation but does not provide a point-i
 - Focused WebKit tests passed for mobile creation and division setup, duplicate-submit/retry handling, account replacement, expired-session cleanup, pool and playoff Control Center actions, initial read recovery and public-directory recovery. The lifecycle fixture verified tournament-wide activation while preserving already advanced divisions. Browser writes used fixtures.
 - No database migration is required. Earlier authorization and transactional validation remain server-side.
 
-## Release and recovery
+## Release procedure and recovery
 
 After explicit approval, verify reviewed SHA and current production base. Merge PR #18 to `master`, check the Pages workflow and confirm the live build, public directory and a published tournament. Coordinate any production score submission test with the owner and a designated test tournament. If a frontend regression appears, revert the production merge or redeploy the previous Pages revision at `fd3a191`. Record actual deployed SHAs and evidence in the Master Project Record after verification.
