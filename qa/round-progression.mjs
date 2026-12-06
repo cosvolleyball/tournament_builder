@@ -35,7 +35,7 @@ for(const width of [390,1280]) for(const role of ['public','visitor','owner']) {
       const division={id:'div',tournament_id:'tour',sort_order:0,name:'Open',status,pool_sets:1};
       let data=({tournaments:url.searchParams.has('id')?parent:[],competition_divisions:[division],teams,
         pools:[{id:'alpha',label:'Pool A',sort_order:0}],pool_teams:teams.map(t=>({pool_id:'alpha',team_id:t.id})),
-        playoff_brackets:poolOnly?[]:brackets,matches:url.searchParams.get('stage')==='eq.pool'?pool:status==='playoffs'?playoffs:[]})[table]??[];
+        playoff_brackets:poolOnly?[]:brackets.map(bracket=>({...bracket,status:status==='playoffs'?'active':'draft'})),matches:url.searchParams.get('stage')==='eq.pool'?pool:status==='playoffs'?playoffs:[]})[table]??[];
       return r.fulfill({json:data,headers:{'access-control-allow-origin':'*'}});
     }
     assert.equal(url.hostname,'qa.local');
@@ -50,6 +50,22 @@ for(const width of [390,1280]) for(const role of ['public','visitor','owner']) {
   assert.equal(await page.getByRole('heading',{name:'Organizer pool review'}).count(),Number(owner));
   assert.equal(await page.getByText('Who qualifies for playoffs?',{exact:true}).count(),Number(owner));
   assert.equal(await page.locator('.playoff-approval').count(),Number(owner));
+  assert.equal(await page.getByRole('button',{name:'Open',exact:true}).count(),1);
+  if (owner) {
+    await page.getByLabel('Qualification method').selectOption('overall');
+    await page.getByLabel('Total teams advancing').fill('2');
+    const count = page.getByText('2 would advance based on this rule.');
+    const button = page.getByRole('button',{name:'Apply qualifiers to playoff brackets'});
+    const [textBox,buttonBox,containerBox] = await Promise.all([
+      count.boundingBox(),button.boundingBox(),page.locator('.qualifier-actions').boundingBox(),
+    ]);
+    assert(textBox && buttonBox && containerBox);
+    assert(buttonBox.y > textBox.y + textBox.height, 'Qualifiers button must sit below the summary');
+    assert(Math.abs(buttonBox.x - textBox.x) <= 1, 'Qualifiers button must be left aligned');
+    assert(Math.abs(textBox.width - containerBox.width) <= 1, 'Qualifiers summary must use the full width');
+    await button.click();
+    await page.getByText('2 of 4 currently selected').waitFor();
+  }
   if(!owner){assert.match(await page.locator('.playoff-review-card').innerText(),/Waiting for the organizer/);assert.equal(await page.locator('.bracket-scroll').count(),0);}
   await overflow();await tab('Pool play & scores');
   assert.equal(await page.locator('.match-row button').count(),owner?2:1);

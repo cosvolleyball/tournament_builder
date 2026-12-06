@@ -35,6 +35,10 @@ try {
       assert.equal(table, 'create_tournament_division');
       const { p_bundle: bundle, p_existing_tournament_id: parentId } = req.postDataJSON();
       const action = parentId ? 'add' : 'create';
+      if (!parentId) {
+        assert.equal(bundle.competitionDivisionName,'Division 1');
+        assert.equal(bundle.divisions[0].name,'Custom finals');
+      }
       attempts[action]++;
       posted.resolve();
       if (!await response.promise) return route.fulfill({status:400,json:{message:'Fixture rejected submission'}});
@@ -68,6 +72,22 @@ try {
     assert.equal((await button.innerText()).trim(), label);
   }
   await checkIdle('Create tournament');
+  assert.equal(await page.title(), 'Tournament Manager');
+  assert.equal(await page.locator('.brand-words strong').innerText(), 'Tournament Manager');
+  assert.equal(await page.locator('.brand-words small').innerText(), 'PLAN · PLAY · TRACK');
+  assert.match(await page.locator('.footer-bottom').innerText(), /VERSION 1\.0\.0/);
+  assert.equal(await page.locator('#division-name').inputValue(), 'Division 1');
+  assert.equal(await page.locator('#bracket-name-0').inputValue(), 'Playoffs');
+  const preset = page.getByLabel('Playoff structure');
+  assert.equal(await preset.locator('option:checked').innerText(), 'Single playoff bracket (default)');
+  await preset.selectOption('multi');
+  assert.equal(await page.locator('#bracket-name-0').inputValue(), 'Gold');
+  assert.equal(await page.locator('#bracket-name-1').inputValue(), 'Silver');
+  await page.getByRole('button',{name:'Add playoff bracket',exact:true}).click();
+  assert.equal(await page.locator('#bracket-name-2').inputValue(), 'Bronze');
+  await preset.selectOption('single');
+  assert.equal(await page.locator('#bracket-name-0').inputValue(), 'Playoffs');
+  await page.locator('#bracket-name-0').fill('Custom finals');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth + 1));
   pending.resolve();
   await page.locator('#t-name').fill('Fixture Cup');
@@ -150,7 +170,10 @@ try {
   await expired.goto('https://qa.local/tournament_builder/');
   await refresh.promise;
   await expired.waitForFunction(key => !localStorage.getItem(key), key);
-  await expired.locator('.topbar-actions').getByRole('button',{name:'Organizer sign in'}).waitFor();
+  await expired.locator('.topbar-actions').getByRole('button',{name:'Organizer sign in'}).click();
+  const signIn = expired.getByRole('dialog',{name:'Organizer sign in'});
+  assert.equal(await signIn.locator('.modal-kicker').innerText(), 'ORGANIZER ACCESS');
+  await signIn.getByLabel('Email address').waitFor();
   for (const path of afterExpiry) {
     const request = new URL(path, 'https://fixture.invalid');
     assert.equal(request.pathname, '/rest/v1/tournaments');
@@ -158,7 +181,7 @@ try {
     assert(!request.searchParams.has('owner_id'));
   }
   await expired.close();
-  console.log('PASS wizard retries, late account-switch response, and expired session without organizer reads');
+  console.log('PASS branding, wizard defaults and presets, intentional custom names, and organizer sign-in');
 } finally {
   await browser.close();
 }

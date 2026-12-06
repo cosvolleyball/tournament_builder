@@ -1,24 +1,24 @@
-# Tournament Builder
+# Tournament Manager
 
-**Public beta · Tournament management for volleyball and similar sports**
+**Version 1.0.0 · Tournament management for volleyball and similar sports**
 
 **Live site:** https://cosvolleyball.github.io/tournament_builder/  
 **Source repository:** https://github.com/cosvolleyball/tournament_builder  
 **Default branch:** `master`
 
-Tournament Builder lets an organizer create tournaments, run round-robin pool play, enter and correct scores, qualify teams for playoffs, and publish results for players and spectators. It is volleyball-first, but organizers can supply a different sport label. The frontend is a static React/TypeScript application hosted on GitHub Pages; **Supabase** provides authentication, the database, and server-side scoring / bracket logic.
+Tournament Manager lets an organizer create tournaments, run round-robin pool play, enter and correct scores, qualify teams for playoffs, and publish results for players and spectators. It is volleyball-first, but organizers can supply a different sport label. The frontend is a static React/TypeScript application hosted on GitHub Pages; **Supabase** provides authentication, the database, and server-side scoring / bracket logic.
 
-> **Beta notice:** The site is live, but extensive real-world testing of every double-elimination bracket size and combination of custom divisions is still on the backlog. Test your chosen format before relying on it for an important event.
+> **Match format testing:** The site is live, but extensive real-world testing of every double-elimination bracket size and combination of custom divisions is still on the backlog. Test your chosen format before relying on it for an important event.
 
 ## What works
 
 - **Public tournament directory:** Visitors can open the homepage while signed out and browse published tournaments. Drafts are excluded. Individual public tournament links use `?t=<tournament-id>`; division-specific links can include `&d=<division-id>`.
 - **Organizer workspace:** Email/password login through Supabase Auth; organizers can create, publish, manage and delete their own tournaments. Currently, accounts are provisioned manually in Supabase rather than through public signup.
-- **Custom competition divisions:** Each tournament can contain separately named divisions such as `Men's A`, `Women's BB`, `Coed Intermediate`, or any custom label. Divisions have independent teams, pools, standings, qualification and playoff brackets. Additional divisions are added while a tournament is a draft.
+- **Custom competition divisions:** Each tournament can contain separately named divisions such as `Men's A`, `Women's BB`, `Coed Intermediate`, or any custom label. Divisions have independent teams, pools, standings, qualification and playoff brackets. A new tournament starts with the editable name Division 1. Organizers can add divisions while the tournament is a draft.
 - **Pool play:** Round-robin matches, one or two sets per matchup, snake or random pool assignment, uneven pools, and per-pool scoring overrides. For two-set matches, a 1–1 split is valid and the standings account for sets individually.
 - **Scoring rules:** Configurable target points, win-by-two and optional point cap. Pool-specific settings can inherit from division defaults or be overridden.
 - **Playoff qualification:** Everyone, top finishers overall, or top X per pool plus next-place wildcards. A *no first-round byes* option helps select a full power-of-two bracket; organizers can review/edit playoff seed assignments before finalization.
-- **Playoff brackets:** Single elimination and double elimination, with winners' and losers' sections, optional grand-final reset, and customizable bracket names (including Championship, Gold, Silver). Multiple playoff brackets may exist within a division.
+- **Playoff brackets:** The default single bracket is named Playoffs. Single elimination and double elimination, with winners' and losers' sections, optional grand-final reset, and customizable bracket names (including Playoffs, Gold, and Silver). Multiple playoff brackets may exist within a division.
 - **Playoff match formats:** Single set, best-of-3, or best-of-5; round-specific scoring rules and separate deciding-set targets/caps.
 - **Public score entry.** Players can enter scores without an account when their match is open. In pool play, all earlier rounds of the same pool must finish first. In single elimination the rule applies within the same playoff bracket. In double elimination the winners’ and losers’ sides advance independently. A match opens once both participants are known and earlier rounds on its side are decided. The grand final follows both sides. A reset opens only when the bracket requires one.
 - **Find My Team.** Selecting a team shows its next opponent, score-entry availability, and five most recent results. Players can submit an eligible score here or jump to the highlighted match in its pool schedule or playoff bracket. The dashboard follows qualification, bracket advancement, elimination and champions as results are recorded or corrected.
@@ -26,7 +26,7 @@ Tournament Builder lets an organizer create tournaments, run round-robin pool pl
 - **Out-of-order results.** The owning organizer can score an otherwise eligible match before earlier rounds finish. Participant dependencies, set scoring rules, completed-result protections and correction safeguards still apply. Byes and forfeits close their round slots. Advancing a team after a forfeit requires a known winner.
 - **Organizer corrections:** Owners can correct completed pool and playoff scores subject to server-side validation and downstream-match safeguards.
 - **Tournament progress:** Overview cards reflect pool, playoff and championship completion; public viewers can follow scores, standings and brackets. Tournament pages refresh visible scores periodically.
-- **Browser support:** Responsive interface, beta branding and favicon. Mobile bracket usability remains an active area for improvement.
+- **Browser support:** Responsive interface and installable Home Screen shortcut. Mobile bracket usability remains an active area for improvement.
 
 ### Not included yet
 
@@ -58,7 +58,7 @@ Requires a current supported version of Node.js and npm. This project has used N
 ```bash
 npm ci
 cp .env.example .env.local
-# Edit .env.local with the existing Tournament Builder Supabase URL and public key.
+# Edit .env.local with the existing tournament Supabase URL and public key.
 npm run dev
 ```
 
@@ -88,7 +88,7 @@ If both variables are absent, the application enters a **browser-only demo mode*
 
 ## Supabase setup
 
-The deployed site uses a **dedicated Tournament Builder Supabase project**. It is not the database for the separate Colorado Springs Pickup Volleyball signup website.
+Tournament Manager and the Colorado Springs Pickup Volleyball signup site use separate Supabase projects.
 
 1. Create/authenticate organizer users through **Supabase → Authentication → Users**. Public organizer self-signup is not currently available.
 2. Configure **Authentication → URL Configuration** for the deployed GitHub Pages address and any local development redirect URLs you use.
@@ -127,7 +127,7 @@ The current optimization batch makes independent Supabase detail queries concurr
 
 For high-traffic tournaments, keep an eye on Supabase API quotas, match-score request sizes, and query limits. Public tournament detail views refresh while visible, so the polling rate has backend implications.
 
-## Beta validation and known limitations
+## Release validation and known limitations
 
 Before using a format at a live tournament, verify at least:
 
@@ -138,11 +138,11 @@ Before using a format at a live tournament, verify at least:
 - Winners'/losers' progression, byes, grand-final behavior and organizer corrections for the specific field size in use.
 - Mobile presentation and the ability to refresh a public link without losing context.
 
-**Deferred QA:** Exhaustive double-elimination combinations (especially unusual field sizes and resets), cross-pool wildcard fairness with unequal scoring settings, large-event performance, and broader mobile usability. This is an active public beta, not an audited tournament administration service.
+**Deferred QA:** Exhaustive double-elimination combinations (especially unusual field sizes and resets), cross-pool wildcard fairness with unequal scoring settings, large-event performance, and broader mobile usability.
 
 ## Roadmap
 
-- Expand live beta regression coverage for double elimination, custom divisions, security and public scoring.
+- Expand live regression coverage for double elimination, custom divisions, security and public scoring.
 - Review wildcard fairness and tiebreaks across uneven pools.
 - Continue mobile bracket polish and performance measurement.
 - Add optional export/print support, organizer self-service accounts, public team registration, manual payment tracking and collaborator management later.
@@ -151,6 +151,6 @@ Before using a format at a live tournament, verify at least:
 
 ## Home Screen app
 
-Tournament Builder can be opened from a Home Screen icon. Open the site's home page in a supported browser. On iPhone, the share menu offers **Add to Home Screen** and, on supported versions, **Open as Web App**. On Android, the browser menu may offer **Install app** or **Add to Home screen**. Each volleyball site has its own icon and launch page.
+Tournament Manager can be opened from a Home Screen icon. Open the site's home page in a supported browser. On iPhone, the share menu offers **Add to Home Screen** and, on supported versions, **Open as Web App**. On Android, the browser menu may offer **Install app** or **Add to Home screen**. Each volleyball site has its own icon and launch page.
 
 Live data and submissions require a connection. An open page shows a notice when the device goes offline. There is no service worker, offline submission queue, or app-managed response cache.

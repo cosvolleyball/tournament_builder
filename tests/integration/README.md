@@ -1,6 +1,6 @@
 # Live integration and authorization verification
 
-Verified November 15, 2026 against the effective Tournament Builder Supabase database
+Verified November 15, 2026 against the effective Tournament Manager Supabase database
 (`gvjejnuzgjkrixqrbuza`) and repository commit `61820ace318fab968483d44d57b69a77b9528d4b`.
 No application code, database schema, production configuration, or existing tournaments
 were changed. These tests are manual and must not be added to scheduled CI against production.
@@ -123,7 +123,7 @@ audit do not establish that every possible vulnerability has been excluded.
 
 ## Round progression regression tests
 
-On an isolated database with the effective Tournament Builder schema and the round progression migration, each of these scripts runs in its own rolled-back transaction.
+On an isolated database with the effective Tournament Manager schema and the round progression migration, each of these scripts runs in its own rolled-back transaction.
 
 ```sh
 psql "$TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/integration/round-progression.sql
