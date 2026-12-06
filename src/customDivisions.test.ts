@@ -15,6 +15,13 @@ const input: NewTournamentInput = {
 };
 
 describe('custom competition divisions', () => {
+  it('defaults unnamed divisions to Division 1 and keeps explicit names', () => {
+    expect(createBundle({ ...input, divisionName: undefined }).competitionDivisionName).toBe('Division 1');
+    const named = createBundle({ ...input, divisionName: 'Open' });
+    expect(named.competitionDivisionName).toBe('Open');
+    expect(named.divisions[0].name).toBe('Championship');
+  });
+
   it('accepts arbitrary division names, not just genders', () => {
     for (const name of ["Men's A", 'Open A/BB', 'Coed Intermediate', 'Recreational']) {
       const b = createBundle({ ...input, divisionName: name });

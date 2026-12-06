@@ -1,7 +1,7 @@
 {
   "id": "/tournament_builder/",
-  "name": "Tournament Builder",
-  "short_name": "Tournaments",
+  "name": "Tournament Manager",
+  "short_name": "Tournament Manager",
   "start_url": "/tournament_builder/",
   "scope": "/tournament_builder/",
   "display": "standalone",

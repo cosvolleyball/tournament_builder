@@ -1,5 +1,6 @@
 import type { NewTournamentInput, TournamentBundle, Team, PoolTeam, Match, SetScore, Pool, ScoringRules } from './types';
 
+export const DEFAULT_DIVISION_NAME = 'Division 1';
 const newId = () => crypto.randomUUID();
 
 /** Fair distribution when the user-provided order represents descending seed order. */
@@ -107,7 +108,7 @@ export function createBundle(input: NewTournamentInput): TournamentBundle {
     format: bracket.format, bracket_reset: bracket.bracketReset,
     sort_order: index + 1,
   }));
-  const competitionDivisionName = (input.divisionName ?? 'Open').trim();
+  const competitionDivisionName = (input.divisionName ?? DEFAULT_DIVISION_NAME).trim();
   if (!competitionDivisionName || competitionDivisionName.length > 100) throw new Error('Enter a division name (1–100 characters).');
   return { tournament, teams, pools, poolTeams, matches, scores: [], divisions, competitionDivisionName };
 }

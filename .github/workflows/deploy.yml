@@ -1,5 +1,5 @@
 
-name: Deploy Tournament Builder
+name: Deploy Tournament Manager
 
 on:
   push:

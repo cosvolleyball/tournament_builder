@@ -8,8 +8,9 @@ import {
   UsersRound, Volleyball, X,
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
+import { version } from '../package.json';
 import type { BracketAssignments, Match, NewTournamentInput, PlannedBracket, PlayoffMatch, PlayoffRoundRule, RoundRulesByBracket, Pool, SetScore, Tournament, TournamentBundle } from './types';
-import { assignPools, createBundle, groupScoresByMatch, scoreError, scoringForPool, standingsForPool, validateScoringRules } from './engine';
+import { assignPools, DEFAULT_DIVISION_NAME, createBundle, groupScoresByMatch, scoreError, scoringForPool, standingsForPool, validateScoringRules } from './engine';
 import { previewSingleElimination, suggestedAssignments, validateAssignments, playoffRoundCount, rankedPoolTeams, qualifiedTeamIds, distributeQualifiers, suggestedByeFreeWildcards, byeFreeAssignmentsError, type QualificationRule } from './playoffs';
 import { effectiveRoundRule, evaluateSeries, roundRuleError, scorePairs } from './playoffFormats';
 import { addCompetitionDivision, changeStatus, correctPlayoffScore, createTournament, deleteTournament, demoMode, finalizePoolAndCreatePlayoffs, getTournament, listPublishedTournaments, listTournaments, submitPlayoffScore, submitScore, supabase, type PublishedTournament } from './repository';
@@ -24,10 +25,11 @@ type Screen = 'home' | 'new' | 'detail' | 'addDivision';
 type DetailTab = 'center' | 'overview' | 'team' | 'pools' | 'playoffs';
 const sampleTeams = Array.from({ length: 16 }, (_, i) => `Team ${i + 1}`);
 const today = new Date().toISOString().slice(0, 10);
+const defaultPlayoffBracket: PlannedBracket = { name: 'Playoffs', format: 'single', bracketReset: true };
 const blankInput: NewTournamentInput = {
-  name: '', divisionName: 'Open', sport: 'Volleyball', startsOn: today, teamNames: [], poolCount: 4,
+  name: '', divisionName: DEFAULT_DIVISION_NAME, sport: 'Volleyball', startsOn: today, teamNames: [], poolCount: 4,
   poolSets: 2, targetPoints: 21, winByTwo: true, pointCap: null, poolScoring: [], seedMode: 'snake',
-  playoffBrackets: [{ name: 'Championship', format: 'single', bracketReset: true }],
+  playoffBrackets: [defaultPlayoffBracket],
 };
 const titleCase = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 const statusLabel = (status: string) => status === 'pool_play' ? 'Pool play active' : titleCase(status);
@@ -281,7 +283,7 @@ function App() {
       setToast(owner ? 'Score saved and standings updated.' : 'Score submitted. Only an organizer can correct it.');
     } finally { if (workspaceVersion.current === version) setBusy(false); }
   };
-  // The alpha build uses the pre-created Supabase email/password account.
+  // Organizers sign in with a pre-created Supabase account.
   // Public signups are disabled at the Supabase project level.
   /** Organizer review is authoritative only after Supabase validates every pool result and seed. */
   const handleFinalizePlayoffs = async (assignments: BracketAssignments, roundRules: RoundRulesByBracket, noByes: boolean) => {
@@ -367,7 +369,7 @@ function App() {
       <aside className={`sidebar ${mobileMenu ? 'open' : ''}`}>
         <div className="brand" onClick={() => navigate('home')} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter') navigate('home'); }}>
           <span className="brand-icon"><Trophy size={23} strokeWidth={2.2}/></span>
-          <span className="brand-words"><strong>Tournament<span>Builder</span></strong><small>BETA</small></span>
+          <span className="brand-words"><strong>Tournament <span>Manager</span></strong><small>PLAN · PLAY · TRACK</small></span>
         </div>
         <div className="sidebar-content">
           <div className="sidebar-label">WORKSPACE</div>
@@ -385,7 +387,7 @@ function App() {
         <div className="sidebar-footer">
           <div className="footer-badge"><ShieldCheck size={16}/><span>{demoMode ? 'LOCAL DEMO MODE' : 'SUPABASE CONNECTED'}</span></div>
           <p>{demoMode ? 'Data is saved only in this browser.' : 'Protected by database access policies.'}</p>
-          <div className="footer-bottom"><span>BUILD 0.6 · ALPHA</span><GitBranch size={17}/></div>
+          <div className="footer-bottom"><span>VERSION {version}</span><GitBranch size={17}/></div>
         </div>
       </aside>
       <main className="main-area">
@@ -419,7 +421,7 @@ function App() {
             : <div className="center-message">Tournament not found or not accessible. <button className="text-link" onClick={() => navigate('home')}>Back to dashboard</button></div>}
         </div>
       </main>
-      {loginOpen && <AlphaLogin onClose={() => setLoginOpen(false)} onSubmit={submitLogin}/>}
+      {loginOpen && <OrganizerLogin onClose={() => setLoginOpen(false)} onSubmit={submitLogin}/>}
       {toast && <div className="toast" role="status"><CheckCircle2 size={18}/>{toast}</div>}
     </div>
   );
@@ -520,7 +522,7 @@ function Dashboard({ records, onNew, onOpen, isSignedIn, signIn }: {
         <h3>Your next great tournament starts here.</h3><p>Set up teams, organize pools, and track live scores without spreadsheets.</p>
         <button className="button button-primary" onClick={isSignedIn ? onNew : signIn}>{isSignedIn ? 'Create your first tournament' : 'Sign in to get started'}<ArrowRight size={17}/></button>
       </div>}
-      <div className="feature-note"><div className="note-icon"><Sparkles size={22}/></div><div><strong>Built for volleyball. Ready for more.</strong><p>Flexible pool formats, automatic standings, and optional Championship or multi-bracket playoffs.</p></div><span className="version-pill">FOUNDATION BUILD</span></div>
+      <div className="feature-note"><div className="note-icon"><Sparkles size={22}/></div><div><strong>Built for volleyball. Ready for more.</strong><p>Flexible pool formats, automatic standings, and single or multiple playoff brackets.</p></div></div>
     </div>
   );
 }
@@ -535,12 +537,12 @@ function NewWizard({ onBack, onCreate, existingTournament }: {
   const [input, setInput] = useState({ ...blankInput, poolCount: String(blankInput.poolCount),
     name:existingTournament?.name??'', sport:existingTournament?.sport??'Volleyball',
     startsOn:existingTournament?.starts_on??randomExampleDate(),
-    divisionName:existingTournament?'':'Open',
+    divisionName:existingTournament ? '' : DEFAULT_DIVISION_NAME,
   });
   const [submitting, setSubmitting] = useState(false);
   const submissionInFlight = useRef(false);
   const [teamText, setTeamText] = useState('');
-  const [playoffMode, setPlayoffMode] = useState<'championship' | 'multi' | 'none'>('championship');
+  const [playoffMode, setPlayoffMode] = useState<'single' | 'multi' | 'none'>('single');
   const [localError, setLocalError] = useState('');
   const teams = useMemo(() => teamText.split(/\r?\n/).map(v => v.trim()).filter(Boolean), [teamText]);
   // Pool-specific settings are kept by index until the user creates the pools.
@@ -557,12 +559,12 @@ function NewWizard({ onBack, onCreate, existingTournament }: {
     });
   };
   const update = <K extends keyof typeof input>(field: K, value: (typeof input)[K]) => setInput(old => ({ ...old, [field]: value }));
-  const selectPlayoffMode = (mode: 'championship' | 'multi' | 'none') => {
+  const selectPlayoffMode = (mode: 'single' | 'multi' | 'none') => {
     setPlayoffMode(mode);
     // Presets are intentional starting points; the organizer can rename or
     // change the elimination format of every planned bracket below.
-    const next: PlannedBracket[] = mode === 'championship'
-      ? [{ name: 'Championship', format: 'single', bracketReset: true }]
+    const next: PlannedBracket[] = mode === 'single'
+      ? [defaultPlayoffBracket]
       : mode === 'multi' ? [
         { name: 'Gold', format: 'double', bracketReset: true },
         { name: 'Silver', format: 'single', bracketReset: false },
@@ -698,8 +700,8 @@ function NewWizard({ onBack, onCreate, existingTournament }: {
         <div className="subheading">PLAYOFF PLANNING</div>
         <div className="field">
           <label htmlFor="playoff-mode">Playoff structure</label>
-          <select id="playoff-mode" value={playoffMode} onChange={e => selectPlayoffMode(e.target.value as 'championship'|'multi'|'none')}>
-            <option value="championship">One Championship bracket (default)</option>
+          <select id="playoff-mode" value={playoffMode} onChange={e => selectPlayoffMode(e.target.value as 'single'|'multi'|'none')}>
+            <option value="single">Single playoff bracket (default)</option>
             <option value="multi">Multiple brackets (Gold / Silver / custom)</option>
             <option value="none">No playoffs — pool standings only</option>
           </select>
@@ -828,7 +830,7 @@ function TournamentPage({ bundle, isOwner, busy, onBack, onStatus, onScore, onDe
       <div className="division-toolbar-heading"><strong>Competition divisions</strong>
         <span>Custom divisions have independent pools, scores, standings and playoffs.</span></div>
       <div className="division-tabs">
-        {(bundle.competitionDivisions??[{id:bundle.selectedCompetitionDivisionId??'local',name:bundle.competitionDivisionName??'Open',status:t.status,sort_order:0,tournament_id:t.id}]).map(d=><button
+        {(bundle.competitionDivisions??[{id:bundle.selectedCompetitionDivisionId??'local',name:bundle.competitionDivisionName??DEFAULT_DIVISION_NAME,status:t.status,sort_order:0,tournament_id:t.id}]).map(d=><button
           key={d.id} type="button" className={d.id===bundle.selectedCompetitionDivisionId?'active':''}
           aria-current={d.id===bundle.selectedCompetitionDivisionId?'page':undefined}
           onClick={()=>onSelectDivision(d.id)}>{d.name}</button>)}
@@ -1532,8 +1534,8 @@ function ScoreModal({ match, bundle, teamName, busy, onClose, onSave }: {
 }
 
 
-/** Alpha login uses Supabase Auth directly. Password never enters the database tables. */
-function AlphaLogin({onClose, onSubmit}: {
+/** Organizer login uses Supabase Auth directly. */
+function OrganizerLogin({onClose, onSubmit}: {
   onClose: () => void;
   onSubmit: (email: string, password: string) => Promise<void>;
 }) {
@@ -1552,7 +1554,7 @@ function AlphaLogin({onClose, onSubmit}: {
   }}>
     <div className="modal alpha-login" role="dialog" aria-modal="true" aria-labelledby="alpha-login-heading">
       <button className="modal-x" onClick={onClose} aria-label="Close sign in"><X size={19}/></button>
-      <div className="modal-kicker"><LockKeyhole size={18}/> PRIVATE ALPHA ACCESS</div>
+      <div className="modal-kicker"><LockKeyhole size={18}/> ORGANIZER ACCESS</div>
       <h2 id="alpha-login-heading">Organizer sign in</h2>
       <p className="modal-desc">Use the email address and password of your approved organizer account.</p>
       <form onSubmit={login}>

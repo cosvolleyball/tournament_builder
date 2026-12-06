@@ -1,5 +1,5 @@
 /**
- * Tournament Builder data adapter (public beta).
+ * Tournament Manager data adapter.
  *
  * The tournament has independent custom competition divisions.
  * Each division owns its teams, pools, matches and playoff brackets.
@@ -263,7 +263,7 @@ export async function addCompetitionDivision(
   return saveDivision(bundle, tournamentId);
 }
 
-/** Transition the tournament lifecycle. Alpha UI controls allowed transitions. */
+/** Transition the tournament lifecycle. The organizer UI controls allowed transitions. */
 export async function changeStatus(id: string, status: 'published' | 'pool_play'): Promise<void> {
   if (demoMode) {
     const data = demoBundles();

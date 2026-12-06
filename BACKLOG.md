@@ -1,8 +1,8 @@
-# Tournament Builder — Backlog
+# Tournament Manager — Backlog
 
 _Last updated: November 28, 2026_
 
-**Status:** Public beta; no currently confirmed release-blocking defect.  
+**Status:** Version 1.0.0
 **Live site:** https://cosvolleyball.github.io/tournament_builder/  
 **Repository:** https://github.com/cosvolleyball/tournament_builder (branch: `master`)
 
@@ -34,7 +34,7 @@ Reusable checks, exact scope, cleanup and security-advisor notes: [tests/integra
 - **Auth configuration advisory (November 15, 2026):** Supabase reports leaked-password protection disabled. No authorization bypass was found; no settings changed. Review availability/enablement when configuring organizer Auth. [Supabase guidance](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection).
 
 - **Score submission responsiveness:** Previously intermittent slow/closing score modal; not reproduced recently. Investigate only if the issue returns with reproducible steps.
-- **Performance and usability:** Respond to real beta-tester reports rather than making speculative changes.
+- **Performance and usability:** Respond to organizer and player reports rather than making speculative changes.
 - **Physical-device mobile usability:** Automated Chromium viewport testing passed at phone/tablet/desktop widths; observe actual phone feedback and address reproduced problems rather than requiring a manual QA marathon.
 - **Very large tournaments / pagination:** [PR #1](https://github.com/cosvolleyball/tournament_builder/pull/1) was merged and deployed, and automated tests passed (37/37 total tests on QA branch). Deliberately defer creating a >1,000-row live tournament or requesting manual verification; revisit only if real user feedback shows a need.
 
@@ -52,7 +52,7 @@ Reusable checks, exact scope, cleanup and security-advisor notes: [tests/integra
 
 - [x] **Mobile browser smoke QA (November 14, 2026):** [GitHub Actions run](https://github.com/cosvolleyball/tournament_builder/actions/runs/43658368582) passed all 7 automated scenarios (360/390/768/1280px homepage and sign-in; 360/390/768px local demo create/publish/score dialog plus double-elimination bracket scrolling), no console JavaScript errors or global horizontal overflow. Added reusable manual GitHub Actions test workflow. Does not cover real-device touch ergonomics or production authenticated tournament data.
 - [x] **Wildcard/tiebreaker rules approved (November 14, 2026).** Organizer accepted pool finishing position, set-win percentage, point ratio, average point differential, and initial seed for cross-pool ranking; exactly two teams tied within a pool use head-to-head. Five additional score-based regression tests are saved in [PR #2](https://github.com/cosvolleyball/tournament_builder/pull/2); [GitHub QA run](https://github.com/cosvolleyball/tournament_builder/actions/runs/43656184851) passed **42/42 tests** and a production build. **Live score-data / qualifier / no-bye bracket parity verified November 15, 2026; see verification above.**
-- [x] Deployed public beta on GitHub Pages with organizer login, public tournament directory, custom divisions, pool scoring, single/double elimination, customizable scoring, and wildcards.
+- [x] Initial public deployment on GitHub Pages with organizer login, public tournament directory, custom divisions, pool scoring, single/double elimination, customizable scoring, and wildcards.
 - [x] Existing GitHub CI test suite and production build succeeded (32/32 tests in the latest inspected deployment run, October 31, 2026).
 - [x] Additional independent tests of tournament logic and bracket-routing simulations were reported as passed on November 14, 2026. These tests were **not** added to the repository's permanent test suite.
 - [x] Read-only Supabase permission audit: RLS enabled on 11 audited tables; no direct anonymous table-write grants.
